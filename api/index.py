@@ -21,6 +21,7 @@ if _API_DIR not in sys.path:
 
 from _lib.common import (
     APP_VERSION,
+    CATALOG_BY_TICKER,
     DEFAULT_WATCHLIST,
     KR50_STOCKS,
     SP100_STOCKS,
@@ -32,6 +33,7 @@ from _lib.common import (
     parse_csv_bars,
     read_json_body,
     resolve_user_ticker,
+    search_stocks_live,
     send_json,
     send_options,
 )
@@ -89,7 +91,7 @@ def _handle_stock(ticker, name, market, tf, force, raw_settings):
     settings = merge_settings(raw_settings)
     fx_rate, fx_source = get_effective_fx(settings, force=False)
     all_meta = DEFAULT_WATCHLIST + KR50_STOCKS + SP100_STOCKS
-    fallback = next((x for x in all_meta if x["ticker"].upper() == ticker.upper()), {})
+    fallback = next((x for x in all_meta if x["ticker"].upper() == ticker.upper()), None) or CATALOG_BY_TICKER.get(ticker.upper()) or {}
     item = {
         "ticker": ticker,
         "name": name or fallback.get("name") or ticker,
@@ -190,6 +192,12 @@ class handler(BaseHTTPRequestHandler):
                 send_json(self, {"ok": True, "version": APP_VERSION})
                 return
 
+            if route == "/api/search":
+                q = qs.get("q", [""])[0].strip()
+                items = search_stocks_live(q, limit=12) if q else []
+                send_json(self, {"ok": True, "query": q, "items": items})
+                return
+
             if route == "/api/state":
                 tf = qs.get("tf", ["1d"])[0]
                 force = qs.get("force", ["0"])[0] == "1"
@@ -237,23 +245,26 @@ class handler(BaseHTTPRequestHandler):
                 return
 
             if route == "/api/resolve":
-                raw_q = str(body.get("query", "")).strip()
-                custom_name = str(body.get("name", "")).strip()
-                tf = body.get("tf", "1d")
-                settings = merge_settings(body.get("settings"))
-                resolved = resolve_user_ticker(raw_q, custom_name)
-                if not resolved:
-                    send_json(self, {"ok": False, "error": "종목명 또는 티커를 입력해 주세요."}, status=400)
-                    return
-                if not custom_name:
-                    m = next((x for x in (KR50_STOCKS + SP100_STOCKS) if x["ticker"].upper() == resolved["ticker"].upper()), None)
-                    if m:
-                        resolved["name"] = m["name"]
-                        resolved["market"] = m["market"]
-                fx_rate, fx_source = get_effective_fx(settings, force=False)
-                detail = analyze_one_item(resolved, tf, settings, fx_rate, force=True, include_chart=True)
-                resolved["ticker"] = detail["ticker"]
-                send_json(self, {"ok": True, "item": resolved, "fx_rate": fx_rate, "fx_source": fx_source, "data": detail})
+                try:
+                    explicit_ticker = str(body.get("ticker", "")).strip()
+                    raw_q = explicit_ticker or str(body.get("query", "")).strip()
+                    custom_name = str(body.get("name", "")).strip()
+                    tf = body.get("tf", "1d")
+                    settings = merge_settings(body.get("settings"))
+                    resolved = resolve_user_ticker(raw_q, custom_name)
+                    if not custom_name:
+                        m = CATALOG_BY_TICKER.get(resolved["ticker"].upper()) or next(
+                            (x for x in (KR50_STOCKS + SP100_STOCKS) if x["ticker"].upper() == resolved["ticker"].upper()), None
+                        )
+                        if m:
+                            resolved["name"] = m["name"]
+                            resolved["market"] = m["market"]
+                    fx_rate, fx_source = get_effective_fx(settings, force=False)
+                    detail = analyze_one_item(resolved, tf, settings, fx_rate, force=False, include_chart=True)
+                    resolved["ticker"] = detail["ticker"]
+                    send_json(self, {"ok": True, "item": resolved, "fx_rate": fx_rate, "fx_source": fx_source, "data": detail})
+                except Exception as e:
+                    send_json(self, {"ok": False, "error": str(e)}, status=400)
                 return
 
             if route == "/api/csv":

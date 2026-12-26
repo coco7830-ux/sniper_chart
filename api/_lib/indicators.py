@@ -1326,7 +1326,7 @@ def analyze_bars(bars, settings=None, fx_rate=1.0, currency="KRW", timeframe="1d
 
     macd_mtf_note = [h["title"] for h in mtf_confluence["highlights"] if h["indicator"] == "macd"]
     if macd_mtf_note:
-        s3 = min(15, s3 + 2)
+        # 점수는 스캐너·관심목록·상세화면 100% 일치를 위해 현재 타임프레임 기준으로만 고정하고, 동시 공명 설명만 덧붙입니다.
         a3_plain += f" ({macd_mtf_note[0]})"
 
     axes.append({
@@ -1396,13 +1396,9 @@ def analyze_bars(bars, settings=None, fx_rate=1.0, currency="KRW", timeframe="1d
         "tip": "스퀴즈(압축) 뒤 캔들이 켈트너 채널 상단을 위로 뚫고 마감할 때 진짜 추세가 시작돼요."
     })
 
-    # 축 5: RSI + 주봉 전설 바닥
+    # 축 5: RSI & 다이버전스 (점수는 현재 타임프레임 기준으로 100% 일관성 유지; 주봉 200주선 대바닥은 상단 전용 경보로 별도 표시)
     s5 = 0
-    if is_legend_bottom:
-        s5 = 15
-        a5_status = "좋음"
-        a5_plain = f"👑 주봉 RSI {weekly_legend['weekly_rsi']} + 200주선({fmt_krw(weekly_legend['weekly_ma200'])}) 터치! 역사적 대바닥 조건이 켜졌어요."
-    elif div_level >= 3:
+    if div_level >= 3:
         s5 = 15
         a5_status = "좋음"
         a5_plain = f"RSI {cur_rsi:.1f} + 3중 상승 다이버전스! 추세 반전 확률이 아주 높은 희귀 자리예요."

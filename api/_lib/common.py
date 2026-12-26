@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """
-Vercel Python Serverless Functions 공용 유틸리티 (Mobile v3 / Core v5)
+Vercel Python Serverless Functions 공용 유틸리티 (Mobile v4 / Core v6)
+- 환각/가짜(샘플) 데이터 완전 제거 + 네이버/야후 이중 실제 시세 + 실시간 자동완성
 """
 import concurrent.futures
 import json
@@ -17,11 +18,13 @@ from data_fetcher import (
     fetch_yahoo_ohlcv,
     parse_csv_bars,
     resolve_user_ticker,
+    search_stocks_live,
 )
 from indicators import DEFAULT_SETTINGS, analyze_bars
+from stock_catalog import CATALOG_BY_TICKER
 from universes import KR50_STOCKS, SP100_STOCKS, get_universe_stocks
 
-APP_VERSION = "5.0-mobile"
+APP_VERSION = "6.0-mobile"
 
 
 def merge_settings(user_cfg):
@@ -44,6 +47,13 @@ def get_effective_fx(settings, force=False):
     return fetch_usd_krw_rate(force=force)
 
 
+def _safe_secondary(tk, tf_sec, frc):
+    try:
+        return fetch_yahoo_ohlcv(tk, tf_sec, frc)
+    except Exception:
+        return None
+
+
 def analyze_one_item(item, timeframe, settings, fx_rate, force=False, include_chart=False, fast_scan=False):
     ticker = item["ticker"]
     mtf_bars = {}
@@ -51,31 +61,23 @@ def analyze_one_item(item, timeframe, settings, fx_rate, force=False, include_ch
     if fast_scan:
         fetched = fetch_yahoo_ohlcv(ticker, timeframe=timeframe, force=force, cache_ttl=600)
     elif include_chart:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
-            f_d = pool.submit(fetch_yahoo_ohlcv, ticker, "1d", force)
-            f_w = pool.submit(fetch_yahoo_ohlcv, ticker, "1wk", force)
-            f_m = pool.submit(fetch_yahoo_ohlcv, ticker, "1mo", force)
-            res_d = f_d.result()
-            res_w = f_w.result()
-            res_m = f_m.result()
-        fetched_map = {"1d": res_d, "1wk": res_w, "1mo": res_m}
-        fetched = fetched_map.get(timeframe, res_d)
-        mtf_bars = {"1d": res_d["bars"], "1wk": res_w["bars"], "1mo": res_m["bars"]}
+        fetched = fetch_yahoo_ohlcv(ticker, timeframe=timeframe, force=force)
+        mtf_bars[timeframe] = fetched["bars"]
+        other_tfs = [t for t in ("1d", "1wk", "1mo") if t != timeframe]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            futs = {pool.submit(_safe_secondary, fetched["ticker"], t, force): t for t in other_tfs}
+            for fut in concurrent.futures.as_completed(futs):
+                t_name = futs[fut]
+                sec_res = fut.result()
+                if sec_res:
+                    mtf_bars[t_name] = sec_res["bars"]
     else:
-        if timeframe == "1wk":
-            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-                f_w = pool.submit(fetch_yahoo_ohlcv, ticker, "1wk", force)
-                f_d = pool.submit(fetch_yahoo_ohlcv, ticker, "1d", force)
-                fetched = f_w.result()
-                res_d = f_d.result()
-            mtf_bars = {"1d": res_d["bars"], "1wk": fetched["bars"]}
-        else:
-            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-                f_cur = pool.submit(fetch_yahoo_ohlcv, ticker, timeframe, force)
-                f_w = pool.submit(fetch_yahoo_ohlcv, ticker, "1wk", force)
-                fetched = f_cur.result()
-                res_w = f_w.result()
-            mtf_bars = {timeframe: fetched["bars"], "1wk": res_w["bars"]}
+        fetched = fetch_yahoo_ohlcv(ticker, timeframe=timeframe, force=force)
+        mtf_bars[timeframe] = fetched["bars"]
+        sec_tf = "1d" if timeframe == "1wk" else "1wk"
+        sec_res = _safe_secondary(fetched["ticker"], sec_tf, force)
+        if sec_res:
+            mtf_bars[sec_tf] = sec_res["bars"]
 
     res = analyze_bars(
         fetched["bars"],

@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-title" content="스나이퍼차트" />
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="theme-color" content="#ffffff" />
-<title>스나이퍼 차트 판독기 v5 (모바일 · 70점+ 발굴)</title>
+<title>스나이퍼 차트 판독기 v6 (실제시세 · 자동완성 · 70점+ 발굴)</title>
 <link rel="manifest" href="/manifest.json" />
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
 <link rel="icon" type="image/png" href="/static/logo.png" />
@@ -748,6 +748,52 @@
     body.view-scanner .mobile-subbar { display: none; }
   }
 
+
+  /* v6 Mobile Naver-style Predictive Autocomplete + Recent Searches */
+  .add-box { position: relative; overflow: visible !important; z-index: 30; }
+  .search-wrap { position: relative; flex: 1; display: flex; }
+  .search-wrap input { width: 100%; }
+  .ac-dropdown {
+    display: none;
+    position: absolute;
+    top: calc(100% + 5px);
+    left: 0;
+    right: 0;
+    background: #ffffff;
+    border: 1.5px solid #93c5fd;
+    border-radius: 12px;
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18);
+    z-index: 90;
+    max-height: 320px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .ac-dropdown.open { display: block; }
+  .ac-sec-head {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 8px 12px 6px; font-size: 11.2px; font-weight: 800; color: var(--muted);
+    background: #f8fafd; border-bottom: 1px solid #eef2f7;
+  }
+  .ac-clear-btn { border: none; background: transparent; color: #94a3b8; font-size: 11.2px; font-weight: 700; cursor: pointer; }
+  .ac-item {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    padding: 10px 12px; cursor: pointer; border-bottom: 1px solid #f1f5f9;
+  }
+  .ac-item:last-child { border-bottom: none; }
+  .ac-item:hover, .ac-item.hi { background: #eff6ff; }
+  .ac-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .ac-ic { font-size: 13px; color: #94a3b8; flex-shrink: 0; }
+  .ac-name { font-size: 13.5px; font-weight: 800; color: var(--text-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ac-name mark { background: #fef08a; color: #0f172a; border-radius: 3px; padding: 0 1px; }
+  .ac-sub { font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .ac-right { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+  .ac-exch { font-size: 10.4px; font-weight: 800; padding: 2px 6px; border-radius: 5px; background: #f1f5f9; color: #475569; border: 1px solid #e2e8f0; }
+  .ac-exch.kr { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+  .ac-exch.us { background: #fef2f2; color: #be123c; border-color: #fecdd3; }
+  .ac-exch.crypto { background: #fefce8; color: #a16207; border-color: #fde047; }
+  .ac-rm { border: none; background: transparent; color: #94a3b8; width: 22px; height: 22px; border-radius: 50%; cursor: pointer; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; }
+  .ac-empty { padding: 14px 12px; text-align: center; font-size: 12.2px; color: var(--muted); }
+
 </style>
 </head>
 <body class="m-view-list">
@@ -758,7 +804,7 @@
     <img src="/static/logo.png" alt="스나이퍼 차트 마스코트" class="brand-logo-img" />
     <div class="brand-txt">
       <h1 id="headerTitle">스나이퍼 차트</h1>
-      <div class="brand-sub">원화 환산 · S&amp;P 100 &amp; 국내 50 70점+ 발굴 · 목표 매도가</div>
+      <div class="brand-sub">실제 시세 전용 · 자동완성 검색 · S&amp;P 100 &amp; 국내 50</div>
     </div>
   </div>
 
@@ -797,12 +843,19 @@
 
 <div class="main-wrap">
   <aside>
-    <div class="add-box">
+    <div class="add-box" id="addBoxWrap">
       <div class="add-row">
-        <input id="addQuery" placeholder="종목명/티커 (테슬라, TSLA, 035420)" onkeydown="if(event.key==='Enter') addStock()" />
-        <button class="btn btn-primary" onclick="addStock()">+ 추가</button>
+        <div class="search-wrap">
+          <input id="addQuery" autocomplete="off"
+                 placeholder="종목 검색 (효성, 신세계, LG, NVDA)"
+                 onfocus="onSearchFocus()"
+                 oninput="onSearchInput()"
+                 onkeydown="onSearchKeydown(event)" />
+          <div class="ac-dropdown" id="acDropdown"></div>
+        </div>
+        <button class="btn btn-primary" onclick="submitSearchAdd()">+ 추가</button>
       </div>
-      <div class="add-hint">💡 내 폰에 자동 저장 · 모든 미국주식 원화 자동 환산</div>
+      <div class="add-hint">💡 두 글자만 쳐도 자동완성 &amp; 최근 검색 추천 (실제 시세 전용)</div>
     </div>
 
     <div class="filter-bar">
@@ -1444,9 +1497,8 @@ function renderSidebar() {
     const active = it.ticker === STATE.activeTicker ? 'active' : '';
     const chgCls = it.latest.change_pct >= 0 ? 'txt-up' : 'txt-down';
     const sign = it.latest.change_pct >= 0 ? '+' : '';
-    const dot = it.source === 'live'
-      ? '<span class="dot-live" title="실제 시세"></span>'
-      : '<span class="dot-sample" title="샘플"></span>';
+    const isReal = (it.source === 'naver' || it.source === 'yahoo' || it.source === 'live');
+    const dot = isReal ? '<span class="dot-live" title="실제 시세"></span>' : '<span class="dot-sample"></span>';
 
     const tagsHtml = (it.pre_signals && it.pre_signals.length)
       ? `<div class="si-tags">${it.pre_signals.slice(0, 3).map(p => {
@@ -1553,7 +1605,7 @@ function renderMain() {
   const sign = L.change_pct >= 0 ? '+' : '';
   const tfKor = d.timeframe === '1wk' ? '주봉' : (d.timeframe === '1mo' ? '월봉' : '일봉');
   const soonWin = d.soon_window || (d.timeframe === '1wk' ? '1~3주' : (d.timeframe === '1mo' ? '1~3개월' : '1~3거래일'));
-  const srcLabel = d.source === 'live' ? `실제 시세 (${d.fetched_at})` : (d.source === 'csv' ? 'CSV 데이터' : '샘플 데이터');
+  const srcLabel = d.source === 'naver' ? `네이버 실제 시세 (${d.fetched_at})` : (d.source === 'yahoo' || d.source === 'live' ? `야후 실제 시세 (${d.fetched_at})` : 'CSV 데이터');
 
   const wl = d.weekly_legend || {};
   const wlCls = wl.legend_triggered ? 'legend' : (wl.near_triggered ? 'near' : '');
@@ -2533,6 +2585,225 @@ function addScannedToWatchlist(btn, ticker, name, market) {
   // 관심목록도 백그라운드 동기화
   refreshAll(false);
 }
+
+
+// =========================================================
+// v6 모바일: 네이버 스타일 예측 자동완성 + 최근 검색어
+// =========================================================
+const LS_RECENT_KEY = 'sniper_v6_recent_searches';
+let AC = { items: [], hiIdx: -1, timer: null, lastQuery: '' };
+
+function loadRecentSearches() {
+  try {
+    const raw = localStorage.getItem(LS_RECENT_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) { return []; }
+}
+function saveRecentSearch(item) {
+  if (!item || !item.ticker) return;
+  const list = loadRecentSearches().filter(x => (x.ticker || '').toUpperCase() !== item.ticker.toUpperCase());
+  list.unshift({
+    ticker: item.ticker,
+    name: item.name || item.ticker,
+    market: item.market || (item.ticker.endsWith('.KS') || item.ticker.endsWith('.KQ') ? 'KR' : 'US'),
+    exchange: item.exchange || (item.ticker.endsWith('.KQ') ? '코스닥' : (item.ticker.endsWith('.KS') ? '코스피' : '미국')),
+    sector: item.sector || ''
+  });
+  try { localStorage.setItem(LS_RECENT_KEY, JSON.stringify(list.slice(0, 15))); } catch (e) {}
+}
+function removeRecentSearch(ev, ticker) {
+  ev.stopPropagation();
+  const list = loadRecentSearches().filter(x => (x.ticker || '').toUpperCase() !== ticker.toUpperCase());
+  try { localStorage.setItem(LS_RECENT_KEY, JSON.stringify(list)); } catch (e) {}
+  onSearchInput();
+}
+function clearAllRecentSearches(ev) {
+  ev.stopPropagation();
+  try { localStorage.removeItem(LS_RECENT_KEY); } catch (e) {}
+  onSearchInput();
+}
+function escapeHtml(str) {
+  return String(str || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+}
+function highlightMatch(text, query) {
+  const safe = escapeHtml(text);
+  const q = (query || '').trim();
+  if (!q) return safe;
+  const idx = text.toLowerCase().indexOf(q.toLowerCase());
+  if (idx < 0) return safe;
+  return escapeHtml(text.slice(0, idx)) + '<mark>' + escapeHtml(text.slice(idx, idx + q.length)) + '</mark>' + escapeHtml(text.slice(idx + q.length));
+}
+function closeAcDropdown() {
+  const el = document.getElementById('acDropdown');
+  if (el) el.classList.remove('open');
+  AC.hiIdx = -1;
+}
+function onSearchFocus() { onSearchInput(); }
+function onSearchInput() {
+  const q = (document.getElementById('addQuery').value || '').trim();
+  AC.lastQuery = q;
+  AC.hiIdx = -1;
+  clearTimeout(AC.timer);
+
+  const recent = loadRecentSearches();
+  const qLow = q.toLowerCase().replace(/\s+/g, '');
+  const matchedRecent = q
+    ? recent.filter(r =>
+        (r.name || '').toLowerCase().replace(/\s+/g, '').includes(qLow) ||
+        (r.ticker || '').toLowerCase().includes(qLow)
+      ).slice(0, 4)
+    : recent.slice(0, 8);
+
+  if (!q) { renderAcDropdown('', matchedRecent, []); return; }
+  if (matchedRecent.length) renderAcDropdown(q, matchedRecent, []);
+
+  AC.timer = setTimeout(async () => {
+    try {
+      const res = await safeFetchJson(`/api/search?q=${encodeURIComponent(q)}`, {}, 0);
+      if (AC.lastQuery !== q) return;
+      const liveItems = (res && res.ok && Array.isArray(res.items)) ? res.items : [];
+      renderAcDropdown(q, matchedRecent, liveItems);
+    } catch (e) {
+      renderAcDropdown(q, matchedRecent, []);
+    }
+  }, 160);
+}
+function renderAcDropdown(q, recentList, liveList) {
+  const box = document.getElementById('acDropdown');
+  if (!box) return;
+  const seen = new Set();
+  const combined = [], recItems = [], sugItems = [];
+  recentList.forEach(r => {
+    const k = (r.ticker || '').toUpperCase();
+    if (!k || seen.has(k)) return;
+    seen.add(k); const obj = { ...r, _isRecent: true }; recItems.push(obj); combined.push(obj);
+  });
+  liveList.forEach(s => {
+    const k = (s.ticker || '').toUpperCase();
+    if (!k || seen.has(k)) return;
+    seen.add(k); const obj = { ...s, _isRecent: false }; sugItems.push(obj); combined.push(obj);
+  });
+  AC.items = combined;
+  if (!q && recItems.length === 0) { box.classList.remove('open'); return; }
+
+  let htmlParts = [], idxCounter = 0;
+  const rowHtml = (it, idx) => {
+    const exCls = it.market === 'KR' ? 'kr' : (it.market === 'CRYPTO' ? 'crypto' : 'us');
+    const exLbl = it.exchange || (it.market === 'KR' ? '국내' : (it.market === 'CRYPTO' ? '코인' : '미국'));
+    const ic = it._isRecent ? '🕒' : '🔍';
+    const rmBtn = it._isRecent ? `<button class="ac-rm" onclick="removeRecentSearch(event, '${it.ticker}')">×</button>` : '';
+    return `
+      <div class="ac-item ${idx === AC.hiIdx ? 'hi' : ''}" data-idx="${idx}" onmousedown="event.preventDefault(); pickAcItem(${idx})">
+        <div class="ac-left">
+          <span class="ac-ic">${ic}</span>
+          <div style="min-width:0;">
+            <div class="ac-name">${highlightMatch(it.name, q)}</div>
+            <div class="ac-sub">${escapeHtml(it.ticker)}${it.sector ? ' · ' + escapeHtml(it.sector) : ''}</div>
+          </div>
+        </div>
+        <div class="ac-right">
+          <span class="ac-exch ${exCls}">${escapeHtml(exLbl)}</span>
+          ${rmBtn}
+        </div>
+      </div>
+    `;
+  };
+  if (recItems.length) {
+    htmlParts.push(`<div class="ac-sec-head"><span>🕒 최근 검색 종목</span><button class="ac-clear-btn" onmousedown="event.preventDefault(); clearAllRecentSearches(event)">전체 삭제</button></div>`);
+    recItems.forEach(it => htmlParts.push(rowHtml(it, idxCounter++)));
+  }
+  if (q) {
+    htmlParts.push(`<div class="ac-sec-head"><span>⚡ 자동완성 추천 (눌러서 바로 추가)</span></div>`);
+    if (sugItems.length) sugItems.forEach(it => htmlParts.push(rowHtml(it, idxCounter++)));
+    else if (!recItems.length) htmlParts.push(`<div class="ac-empty">일치하는 종목이 없어요. 정확한 종목명이나 6자리 코드를 입력해 보세요.</div>`);
+  }
+  box.innerHTML = htmlParts.join('');
+  box.classList.add('open');
+}
+function onSearchKeydown(ev) {
+  const box = document.getElementById('acDropdown');
+  const isOpen = box && box.classList.contains('open');
+  if (ev.key === 'ArrowDown' && isOpen && AC.items.length) {
+    ev.preventDefault(); AC.hiIdx = (AC.hiIdx + 1) % AC.items.length;
+    document.querySelectorAll('#acDropdown .ac-item').forEach(el => el.classList.toggle('hi', Number(el.dataset.idx) === AC.hiIdx));
+  } else if (ev.key === 'ArrowUp' && isOpen && AC.items.length) {
+    ev.preventDefault(); AC.hiIdx = (AC.hiIdx - 1 + AC.items.length) % AC.items.length;
+    document.querySelectorAll('#acDropdown .ac-item').forEach(el => el.classList.toggle('hi', Number(el.dataset.idx) === AC.hiIdx));
+  } else if (ev.key === 'Escape') {
+    closeAcDropdown();
+  } else if (ev.key === 'Enter') {
+    ev.preventDefault();
+    if (isOpen && AC.hiIdx >= 0 && AC.items[AC.hiIdx]) pickAcItem(AC.hiIdx);
+    else if (isOpen && AC.items.length > 0) pickAcItem(0);
+    else submitSearchAdd();
+  }
+}
+async function pickAcItem(idx) {
+  const item = AC.items[idx];
+  if (!item) return;
+  closeAcDropdown();
+  document.getElementById('addQuery').value = '';
+  await addStockExact(item);
+}
+async function submitSearchAdd() {
+  const input = document.getElementById('addQuery');
+  const q = (input.value || '').trim();
+  if (!q) return;
+  if (AC.items.length > 0 && AC.lastQuery === q) { await pickAcItem(0); return; }
+  closeAcDropdown();
+  await addStockExact({ query: q });
+}
+async function addStockExact(spec) {
+  const input = document.getElementById('addQuery');
+  setLoading(true);
+  try {
+    const res = await safeFetchJson('/api/resolve', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        query: spec.query || spec.ticker,
+        ticker: spec.ticker || '',
+        name: spec.name || '',
+        tf: STATE.tf,
+        settings: STATE.settings
+      })
+    });
+    if (!res.ok) throw new Error(res.error || '종목을 찾을 수 없습니다.');
+    input.value = '';
+    input.blur();
+
+    const item = res.item;
+    saveRecentSearch({
+      ticker: res.data.ticker,
+      name: res.data.name,
+      market: res.data.market,
+      exchange: spec.exchange || (res.data.ticker.endsWith('.KQ') ? '코스닥' : (res.data.ticker.endsWith('.KS') ? '코스피' : '미국')),
+      sector: res.data.sector || spec.sector || ''
+    });
+
+    if (!STATE.watchlist.some(x => x.ticker.toUpperCase() === item.ticker.toUpperCase())) {
+      STATE.watchlist.unshift(item);
+      saveLocalWatchlist(STATE.watchlist);
+    }
+    STATE.activeTicker = res.data.ticker;
+    STATE.detail = res.data;
+    const summaryCopy = { ...res.data };
+    delete summaryCopy.chart;
+    STATE.items = [summaryCopy, ...STATE.items.filter(x => x.ticker !== summaryCopy.ticker)];
+    renderSidebar();
+    renderMain();
+    if (isMobile()) switchMobileView('detail');
+    showToast(`${res.data.name} (${res.data.ticker}) 실제 시세 추가 완료!`);
+  } catch (e) {
+    showToast('종목 추가 실패: ' + e.message);
+  } finally {
+    setLoading(false);
+  }
+}
+document.addEventListener('click', (e) => {
+  const wrap = document.getElementById('addBoxWrap');
+  if (wrap && !wrap.contains(e.target)) closeAcDropdown();
+});
 
 window.addEventListener('DOMContentLoaded', () => refreshAll(false));
 </script>
