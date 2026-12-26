@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
-야후 파이낸스(Yahoo Finance) 무료 일봉/주봉/월봉 시세 + 실시간 USD/KRW 환율 수집기 (v4)
-- 스레드 안전 캐시 적용
+야후 파이낸스(Yahoo Finance) 무료 일봉/주봉/월봉 시세 + 실시간 USD/KRW 환율 수집기 (v5)
+- 대량 스캔(S&P 100 / 국내 50) 대응 스레드 안전 10분 캐시
 - 외부 패키지 없이 Python 표준 라이브러리만 사용
 """
 import csv
@@ -50,9 +50,13 @@ KOREAN_NAME_MAP = {
     "셀트리온": ("068270.KS", "셀트리온", "KR"),
     "lg에너지솔루션": ("373220.KS", "LG에너지솔루션", "KR"),
     "에코프로": ("086520.KQ", "에코프로", "KR"),
+    "에코프로비엠": ("247540.KQ", "에코프로비엠", "KR"),
     "알테오젠": ("196170.KQ", "알테오젠", "KR"),
     "한미반도체": ("042700.KS", "한미반도체", "KR"),
     "두산에너빌리티": ("034020.KS", "두산에너빌리티", "KR"),
+    "한화에어로스페이스": ("012450.KS", "한화에어로스페이스", "KR"),
+    "현대로템": ("064350.KS", "현대로템", "KR"),
+    "삼양식품": ("003230.KS", "삼양식품", "KR"),
     "엔비디아": ("NVDA", "엔비디아", "US"),
     "애플": ("AAPL", "애플", "US"),
     "테슬라": ("TSLA", "테슬라", "US"),
@@ -137,14 +141,14 @@ def resolve_user_ticker(raw_input, custom_name=""):
     return {"ticker": upper, "name": custom_name.strip() or upper, "market": mk}
 
 
-def fetch_yahoo_ohlcv(ticker, timeframe="1d", force=False):
+def fetch_yahoo_ohlcv(ticker, timeframe="1d", force=False, cache_ttl=600):
     """야후 파이낸스 v8 API에서 실제 일봉(2년)/주봉(5년)/월봉(10년) OHLCV 조회"""
     cache_key = (ticker, timeframe)
     now = time.time()
     if not force:
         with _CACHE_LOCK:
             cached = _CHART_CACHE.get(cache_key)
-            if cached and (now - cached["ts"] < 240):
+            if cached and (now - cached["ts"] < cache_ttl):
                 return cached["data"]
 
     if timeframe == "1mo":
@@ -248,7 +252,22 @@ def generate_sample_ohlcv(ticker, timeframe="1d"):
         "QQQ": ("imminent", 488.0),
         "BTC-USD": ("entry_keltner", 96500.0),
     }
-    mode, target_price = profiles.get(ticker, ("imminent", 85000.0 if is_kr else 120.0))
+    if ticker in profiles:
+        mode, target_price = profiles[ticker]
+    else:
+        # 150종목 대량 스캔 오프라인 테스트 시 다양한 점수 분포 생성 (~20% 70점+)
+        bucket = seed % 10
+        if bucket in (0, 1):
+            mode = "entry_keltner"
+        elif bucket in (2, 3):
+            mode = "imminent"
+        elif bucket in (4, 5):
+            mode = "coil"
+        elif bucket == 6:
+            mode = "rare_bottom"
+        else:
+            mode = "wait"
+        target_price = (45000.0 + (seed % 25) * 12000.0) if is_kr else (55.0 + (seed % 30) * 14.0)
 
     bars = []
     today = datetime.date.today()
@@ -260,7 +279,6 @@ def generate_sample_ohlcv(ticker, timeframe="1d"):
         vol_base = 12_000_000 if is_kr else 28_000_000
 
         if mode == "entry_keltner":
-            # 좁은 스퀴즈 압축 후 마지막 5봉 강한 켈트너 채널 상단 돌파
             if idx < n - 26:
                 drift = 0.0007 + 0.005 * math.sin(idx * 0.08) + r * 0.007
                 vol = vol_base * (0.85 + pseudo_rand(idx + 9) * 0.35)
@@ -291,7 +309,6 @@ def generate_sample_ohlcv(ticker, timeframe="1d"):
                 drift = 0.001 + r * 0.0022
                 vol = vol_base * 0.65
         elif mode == "rare_bottom":
-            # 장기 상승 후 최근 22봉 급락 -> 주봉 RSI 30 이하 + 200주선 터치 시나리오
             if idx < n - 22:
                 drift = 0.0018 + r * 0.005
                 vol = vol_base * 0.9

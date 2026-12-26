@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Vercel Python Serverless Functions 공용 유틸리티
-- 요청 JSON 파싱, 안전한 JSON 응답 직렬화, CORS, 멀티 타임프레임 분석 통합
+Vercel Python Serverless Functions 공용 유틸리티 (Mobile v3 / Core v5)
 """
 import concurrent.futures
 import json
@@ -20,8 +19,9 @@ from data_fetcher import (
     resolve_user_ticker,
 )
 from indicators import DEFAULT_SETTINGS, analyze_bars
+from universes import KR50_STOCKS, SP100_STOCKS, get_universe_stocks
 
-APP_VERSION = "4.1-mobile"
+APP_VERSION = "5.0-mobile"
 
 
 def merge_settings(user_cfg):
@@ -44,11 +44,13 @@ def get_effective_fx(settings, force=False):
     return fetch_usd_krw_rate(force=force)
 
 
-def analyze_one_item(item, timeframe, settings, fx_rate, force=False, include_chart=False):
+def analyze_one_item(item, timeframe, settings, fx_rate, force=False, include_chart=False, fast_scan=False):
     ticker = item["ticker"]
     mtf_bars = {}
 
-    if include_chart:
+    if fast_scan:
+        fetched = fetch_yahoo_ohlcv(ticker, timeframe=timeframe, force=force, cache_ttl=600)
+    elif include_chart:
         with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
             f_d = pool.submit(fetch_yahoo_ohlcv, ticker, "1d", force)
             f_w = pool.submit(fetch_yahoo_ohlcv, ticker, "1wk", force)
@@ -58,11 +60,7 @@ def analyze_one_item(item, timeframe, settings, fx_rate, force=False, include_ch
             res_m = f_m.result()
         fetched_map = {"1d": res_d, "1wk": res_w, "1mo": res_m}
         fetched = fetched_map.get(timeframe, res_d)
-        mtf_bars = {
-            "1d": res_d["bars"],
-            "1wk": res_w["bars"],
-            "1mo": res_m["bars"],
-        }
+        mtf_bars = {"1d": res_d["bars"], "1wk": res_w["bars"], "1mo": res_m["bars"]}
     else:
         if timeframe == "1wk":
             with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
@@ -85,12 +83,42 @@ def analyze_one_item(item, timeframe, settings, fx_rate, force=False, include_ch
         fx_rate=fx_rate,
         currency=fetched["currency"],
         timeframe=timeframe,
-        mtf_bars=mtf_bars,
+        mtf_bars=mtf_bars or None,
     )
+
+    if fast_scan:
+        targets = (res.get("sell_targets") or {}).get("targets") or []
+        t1 = targets[0] if targets else {}
+        return {
+            "ticker": fetched["ticker"],
+            "name": item.get("name") or ticker,
+            "sector": item.get("sector", ""),
+            "market": item.get("market") or ("KR" if fetched["currency"] == "KRW" else "US"),
+            "universe": item.get("universe", "KR50" if fetched["currency"] == "KRW" else "SP100"),
+            "source": fetched["source"],
+            "price": res["latest"]["price"],
+            "change_pct": res["latest"]["change_pct"],
+            "pdi": res["latest"]["pdi"],
+            "mdi": res["latest"]["mdi"],
+            "adx": res["latest"]["adx"],
+            "rsi": res["latest"]["rsi"],
+            "score": res["score"],
+            "grade": res["grade"],
+            "pre_signals": res["pre_signals"][:3],
+            "keltner_fired": bool(res["keltner_status"]["fired_up"]),
+            "keltner_imminent": bool(res["keltner_status"]["imminent_up"]),
+            "mtf_double": bool(res["mtf_confluence"]["has_double"]),
+            "rare_bottom": bool(res["rare_bottom"]["active"]),
+            "target1_price": t1.get("price"),
+            "target1_pct": t1.get("pct"),
+            "max_upside_pct": (res.get("sell_targets") or {}).get("max_upside_pct", 0),
+        }
+
     out = {
         "ticker": fetched["ticker"],
         "orig_ticker": ticker,
         "name": item.get("name") or ticker,
+        "sector": item.get("sector", ""),
         "market": item.get("market") or ("KR" if fetched["currency"] == "KRW" else "US"),
         "source": fetched["source"],
         "fetched_at": fetched.get("fetched_at", ""),

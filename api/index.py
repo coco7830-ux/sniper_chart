@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-Vercel 통합 Python 엔트리포인트 (api/index.py)
-- Vercel 기본 엔트리포인트 위치(api/index.py)에 배치해 PYTHON_ENTRYPOINT_NOT_FOUND 오류를 원천 차단
-- /api/ping, /api/state, /api/stock, /api/resolve, /api/csv 모든 요청을 단일 핸들러로 처리
+Vercel 통합 Python 엔트리포인트 (api/index.py — Mobile v3 / Core v5)
+- /api/ping, /api/state, /api/stock, /api/resolve, /api/csv
+- /api/scan_batch: Vercel 무료 서버리스 환경에서 타임아웃 없이 S&P 100 + 국내 50(총 150종목)을
+  10종목 단위 고속 병렬 배치로 스캔하는 전용 엔드포인트
 """
 import concurrent.futures
 import os
@@ -21,9 +22,12 @@ if _API_DIR not in sys.path:
 from _lib.common import (
     APP_VERSION,
     DEFAULT_WATCHLIST,
+    KR50_STOCKS,
+    SP100_STOCKS,
     analyze_bars,
     analyze_one_item,
     get_effective_fx,
+    get_universe_stocks,
     merge_settings,
     parse_csv_bars,
     read_json_body,
@@ -74,6 +78,7 @@ def _handle_state(tf, force, watchlist, raw_settings):
         "fx_source": fx_source,
         "timeframe": tf,
         "settings": settings,
+        "counts": {"sp100": len(SP100_STOCKS), "kr50": len(KR50_STOCKS)},
         "items": [x for x in ordered if x is not None],
     }
 
@@ -83,14 +88,68 @@ def _handle_stock(ticker, name, market, tf, force, raw_settings):
         return {"ok": False, "error": "ticker가 필요합니다."}, 400
     settings = merge_settings(raw_settings)
     fx_rate, fx_source = get_effective_fx(settings, force=False)
-    fallback = next((x for x in DEFAULT_WATCHLIST if x["ticker"] == ticker), {})
+    all_meta = DEFAULT_WATCHLIST + KR50_STOCKS + SP100_STOCKS
+    fallback = next((x for x in all_meta if x["ticker"].upper() == ticker.upper()), {})
     item = {
         "ticker": ticker,
         "name": name or fallback.get("name") or ticker,
         "market": market or fallback.get("market") or "",
+        "sector": fallback.get("sector", ""),
     }
     detail = analyze_one_item(item, tf, settings, fx_rate, force=force, include_chart=True)
     return {"ok": True, "fx_rate": fx_rate, "fx_source": fx_source, "data": detail}, 200
+
+
+def _handle_scan_batch(body):
+    market = body.get("market", "all")
+    if market not in ("sp100", "kr50", "all"):
+        market = "all"
+    tf = body.get("tf", "1d")
+    if tf not in ("1d", "1wk"):
+        tf = "1d"
+    offset = max(0, int(body.get("offset", 0)))
+    limit = max(1, min(15, int(body.get("limit", 10))))
+    force = bool(body.get("force", False))
+    settings = merge_settings(body.get("settings"))
+
+    # 이전 배치에서 받아둔 환율이 있으면 재사용해 속도 단축
+    fx_in = body.get("fx_rate")
+    if fx_in and 500 <= float(fx_in) <= 5000:
+        fx_rate = float(fx_in)
+        fx_source = body.get("fx_source", "live")
+    else:
+        fx_rate, fx_source = get_effective_fx(settings, force=False)
+
+    stocks = get_universe_stocks(market)
+    total = len(stocks)
+    chunk = stocks[offset:offset + limit]
+
+    results = []
+    if chunk:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(10, len(chunk))) as pool:
+            fut_map = {
+                pool.submit(analyze_one_item, st, tf, settings, fx_rate, force, False, True): st
+                for st in chunk
+            }
+            for fut in concurrent.futures.as_completed(fut_map):
+                try:
+                    results.append(fut.result())
+                except Exception:
+                    continue
+
+    next_offset = offset + len(chunk)
+    return {
+        "ok": True,
+        "market": market,
+        "tf": tf,
+        "total": total,
+        "offset": offset,
+        "next_offset": next_offset,
+        "has_more": next_offset < total,
+        "fx_rate": fx_rate,
+        "fx_source": fx_source,
+        "items": results,
+    }
 
 
 def _serve_static_fallback(req_handler, route):
@@ -173,6 +232,10 @@ class handler(BaseHTTPRequestHandler):
                 send_json(self, res, status=code)
                 return
 
+            if route == "/api/scan_batch":
+                send_json(self, _handle_scan_batch(body))
+                return
+
             if route == "/api/resolve":
                 raw_q = str(body.get("query", "")).strip()
                 custom_name = str(body.get("name", "")).strip()
@@ -182,6 +245,11 @@ class handler(BaseHTTPRequestHandler):
                 if not resolved:
                     send_json(self, {"ok": False, "error": "종목명 또는 티커를 입력해 주세요."}, status=400)
                     return
+                if not custom_name:
+                    m = next((x for x in (KR50_STOCKS + SP100_STOCKS) if x["ticker"].upper() == resolved["ticker"].upper()), None)
+                    if m:
+                        resolved["name"] = m["name"]
+                        resolved["market"] = m["market"]
                 fx_rate, fx_source = get_effective_fx(settings, force=False)
                 detail = analyze_one_item(resolved, tf, settings, fx_rate, force=True, include_chart=True)
                 resolved["ticker"] = detail["ticker"]

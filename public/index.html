@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-title" content="스나이퍼차트" />
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="theme-color" content="#ffffff" />
-<title>스나이퍼 차트 판독기</title>
+<title>스나이퍼 차트 판독기 v5 (모바일 · 70점+ 발굴)</title>
 <link rel="manifest" href="/manifest.json" />
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
 <link rel="icon" type="image/png" href="/static/logo.png" />
@@ -588,6 +588,166 @@
     .mtf-cols { grid-template-columns: 1fr; }
     .form-grid { grid-template-columns: 1fr; }
   }
+
+  /* v5 Mobile + Desktop 70+ Scanner Tab */
+  .mode-tabs {
+    display: flex;
+    background: #eff4fb;
+    border: 1px solid #d4e0f0;
+    border-radius: 11px;
+    padding: 3px;
+    gap: 3px;
+  }
+  .mode-tab {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    padding: 5px 12px;
+    border-radius: 8px;
+    font-size: 12.4px;
+    font-weight: 800;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: all 0.16s;
+    white-space: nowrap;
+  }
+  .mode-tab.active {
+    background: #ffffff;
+    color: var(--brand);
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+  }
+  .mode-tab.scan-tab.active {
+    background: linear-gradient(135deg, #2563eb, #7c3aed);
+    color: #ffffff;
+  }
+  .scan-count-pill {
+    font-size: 10.8px;
+    font-weight: 900;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.25);
+    color: inherit;
+  }
+  .mode-tab:not(.active) .scan-count-pill {
+    background: var(--up-bg);
+    color: var(--up);
+  }
+
+  .scanner-wrap {
+    display: none;
+    flex: 1;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 16px 20px 44px;
+    flex-direction: column;
+    gap: 13px;
+    min-height: 0;
+  }
+  body.view-scanner .main-wrap { display: none; }
+  body.view-scanner .scanner-wrap { display: flex; }
+
+  .scan-hero {
+    background: linear-gradient(135deg, #ffffff 0%, #f5f9ff 65%, #faf5ff 100%);
+    border: 1px solid #dbeafe;
+  }
+  .scan-controls {
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-top: 11px;
+  }
+  .scan-seg {
+    display: inline-flex; background: #f1f5f9; border: 1px solid var(--border);
+    border-radius: 10px; padding: 2px; gap: 2px;
+  }
+  .scan-seg button {
+    border: none; background: transparent; color: var(--muted);
+    padding: 6px 10px; border-radius: 7px; font-size: 12px; font-weight: 800; cursor: pointer; white-space: nowrap;
+  }
+  .scan-seg button.active {
+    background: #ffffff; color: var(--brand); box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
+  }
+  .scan-select {
+    background: #ffffff; border: 1px solid var(--border-strong); color: var(--text-strong);
+    border-radius: 9px; padding: 6px 10px; font-size: 12.2px; font-weight: 800; cursor: pointer;
+  }
+
+  .scan-progress-box {
+    display: none; margin-top: 11px; background: #ffffff;
+    border: 1px solid #bfdbfe; border-radius: 11px; padding: 10px 12px;
+  }
+  .scan-progress-box.show { display: block; }
+  .sp-top { display: flex; justify-content: space-between; align-items: center; font-size: 12.4px; font-weight: 800; color: var(--text-strong); margin-bottom: 6px; gap: 8px; }
+  .sp-track { height: 9px; border-radius: 999px; background: #e2e8f0; overflow: hidden; }
+  .sp-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #3b82f6, #8b5cf6, #e11d48); transition: width 0.25s ease; }
+
+  .scan-kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; }
+  .scan-kpi {
+    background: #ffffff; border: 1px solid var(--border);
+    border-radius: 13px; padding: 11px 13px; box-shadow: var(--shadow-sm);
+  }
+  .scan-kpi-lbl { font-size: 11.4px; color: var(--muted); font-weight: 700; }
+  .scan-kpi-val { font-size: 20px; font-weight: 900; color: var(--text-strong); margin-top: 2px; }
+  .scan-kpi-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+  .scan-subbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .scan-search {
+    background: #f8fafd; border: 1px solid var(--border-strong); border-radius: 9px;
+    padding: 7px 11px; font-size: 13px; color: var(--text-strong); width: 210px; outline: none;
+  }
+  .scan-search:focus { border-color: var(--brand); background: #ffffff; }
+
+  /* Desktop Table */
+  .scan-table-wrap { overflow-x: auto; }
+  .scan-table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 860px; }
+  .scan-table th {
+    text-align: left; padding: 9px 9px; font-size: 11.8px; font-weight: 800; color: var(--muted);
+    background: #f8fafd; border-bottom: 1.5px solid var(--border); white-space: nowrap;
+  }
+  .scan-table td { padding: 10px 9px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
+  .scan-table tbody tr { cursor: pointer; transition: background 0.12s; }
+  .scan-table tbody tr:hover { background: #f5f9ff; }
+
+  /* Mobile Card List (hidden on desktop) */
+  .scan-cards-mobile { display: none; flex-direction: column; gap: 9px; }
+  .sc-card {
+    background: #ffffff; border: 1px solid var(--border); border-radius: 13px; padding: 12px 13px;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.03); cursor: pointer;
+  }
+  .sc-card-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .sc-card-mid { display: flex; justify-content: space-between; align-items: baseline; margin-top: 7px; }
+  .sc-card-bot { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-top: 9px; padding-top: 8px; border-top: 1px dashed #e2e8f0; flex-wrap: wrap; }
+
+  .rank-num {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 24px; height: 24px; border-radius: 7px; background: #f1f5f9; color: #475569; font-weight: 900; font-size: 11.5px; flex-shrink: 0;
+  }
+  .rank-1 { background: #fef3c7; color: #b45309; }
+  .rank-2 { background: #e2e8f0; color: #334155; }
+  .rank-3 { background: #ffedd5; color: #c2410c; }
+
+  .score-pill-lg {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 50px; padding: 3px 9px; border-radius: 8px; font-weight: 900; font-size: 13.5px;
+  }
+  .sp-80 { background: #fff1f2; color: #e11d48; border: 1.5px solid #fda4af; }
+  .sp-70 { background: #f0fdf4; color: #15803d; border: 1.5px solid #86efac; }
+  .sp-mid { background: #f5f3ff; color: #7c3aed; border: 1px solid #ddd6fe; }
+  .sp-low { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
+
+  .mk-tag { font-size: 10.4px; font-weight: 800; padding: 1px 6px; border-radius: 5px; display: inline-block; }
+  .mk-KR { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+  .mk-US { background: #fef2f2; color: #be123c; border: 1px solid #fecdd3; }
+
+  @media (max-width: 920px) {
+    .scanner-wrap { padding: 12px 12px 26px; }
+    .scan-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .scan-table-wrap { display: none; }
+    .scan-cards-mobile { display: flex; }
+    .scan-search { width: 100%; }
+    .bn-item { padding: 4px 6px; font-size: 10.5px; }
+    body.view-scanner .mobile-subbar { display: none; }
+  }
+
 </style>
 </head>
 <body class="m-view-list">
@@ -598,8 +758,15 @@
     <img src="/static/logo.png" alt="스나이퍼 차트 마스코트" class="brand-logo-img" />
     <div class="brand-txt">
       <h1 id="headerTitle">스나이퍼 차트</h1>
-      <div class="brand-sub">원화 환산 · 동시 공명 · 켈트너 · 주봉 200주선</div>
+      <div class="brand-sub">원화 환산 · S&amp;P 100 &amp; 국내 50 70점+ 발굴 · 목표 매도가</div>
     </div>
+  </div>
+
+  <div class="mode-tabs desktop-only">
+    <button class="mode-tab active" id="tabWatchlist" onclick="switchTopTab('watchlist')">📋 관심 종목</button>
+    <button class="mode-tab scan-tab" id="tabScanner" onclick="switchTopTab('scanner')">
+      🏆 70점+ 발굴 <span class="scan-count-pill" id="scanTabBadge">150종목</span>
+    </button>
   </div>
 
   <div class="fx-pill desktop-only" id="fxPillDesktop">💱 환율 로딩중...</div>
@@ -662,19 +829,119 @@
   </main>
 </div>
 
+<!-- v5 모바일+PC 공용: S&P 100 · 국내 상위 50종목 70점+ 발굴 탭 -->
+<section class="scanner-wrap" id="scannerView">
+  <div class="card scan-hero">
+    <div class="sec-head" style="margin-bottom:4px;">
+      <div>
+        <div class="section-title" style="font-size:16px;">🏆 70점+ 종목 발굴 (S&amp;P 100 · 국내 50)</div>
+        <div class="sec-hint">미국 S&amp;P 100과 국내 상위 50종목을 고속 스캔해 70점 이상 자리만 골라줍니다.</div>
+      </div>
+      <div style="display:flex; gap:6px; align-items:center;">
+        <button class="btn btn-primary btn-sm" id="btnRunScan" onclick="startMarketScan(false)">🚀 스캔 시작</button>
+        <button class="btn btn-sm" id="btnForceScan" onclick="startMarketScan(true)">🔄 새로고침</button>
+        <button class="btn btn-danger btn-sm" id="btnCancelScan" style="display:none;" onclick="cancelMarketScan()">⏹ 중지</button>
+      </div>
+    </div>
+
+    <div class="scan-controls">
+      <div style="display:flex; flex-wrap:wrap; gap:7px; align-items:center;">
+        <div class="scan-seg" id="scanMarketSeg">
+          <button class="active" data-m="all" onclick="setScanMarket('all', this)">🌐 전체 150</button>
+          <button data-m="kr50" onclick="setScanMarket('kr50', this)">🇰🇷 국내 50</button>
+          <button data-m="sp100" onclick="setScanMarket('sp100', this)">🇺🇸 S&amp;P 100</button>
+        </div>
+        <div class="scan-seg" id="scanTfSeg">
+          <button class="active" data-t="1d" onclick="setScanTf('1d', this)">일봉</button>
+          <button data-t="1wk" onclick="setScanTf('1wk', this)">주봉</button>
+        </div>
+        <select class="scan-select" id="scanMinScore" onchange="renderScannerResults()">
+          <option value="70" selected>🎯 70점 이상 (기본)</option>
+          <option value="75">🔥 75점 이상</option>
+          <option value="80">👑 80점 이상</option>
+          <option value="65">⚡ 65점 이상</option>
+          <option value="0">📋 전체 점수순</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="scan-progress-box" id="scanProgressBox">
+      <div class="sp-top">
+        <span id="scanProgressLabel">스캔 준비 중...</span>
+        <span id="scanProgressPct">0%</span>
+      </div>
+      <div class="sp-track"><div class="sp-fill" id="scanProgressFill" style="width:0%"></div></div>
+    </div>
+  </div>
+
+  <div class="scan-kpi-grid">
+    <div class="scan-kpi">
+      <div class="scan-kpi-lbl">스캔 완료</div>
+      <div class="scan-kpi-val" id="kpiDone">0 / 150</div>
+      <div class="scan-kpi-sub" id="kpiTimeSub">스캔 시작을 눌러주세요</div>
+    </div>
+    <div class="scan-kpi" style="border-color:#bbf7d0; background:linear-gradient(180deg,#f0fdf4,#ffffff);">
+      <div class="scan-kpi-lbl" style="color:#15803d;">🎯 70점+ 통과</div>
+      <div class="scan-kpi-val" style="color:#15803d;" id="kpiPass70">0개</div>
+      <div class="scan-kpi-sub" id="kpiPassRatio">진입·돌파 후보</div>
+    </div>
+    <div class="scan-kpi" style="border-color:#fecdd3; background:linear-gradient(180deg,#fff1f2,#ffffff);">
+      <div class="scan-kpi-lbl" style="color:#e11d48;">🚀 켈트너/🌟 공명</div>
+      <div class="scan-kpi-val" style="color:#e11d48;" id="kpiSpecial">0개</div>
+      <div class="scan-kpi-sub">핵심 신호 동반</div>
+    </div>
+    <div class="scan-kpi" style="border-color:#ddd6fe; background:linear-gradient(180deg,#faf5ff,#ffffff);">
+      <div class="scan-kpi-lbl" style="color:#7c3aed;">💰 평균 1차 여력</div>
+      <div class="scan-kpi-val" style="color:#7c3aed;" id="kpiAvgUpside">-</div>
+      <div class="scan-kpi-sub">매물대·이평선 기준</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="scan-subbar">
+      <div style="display:flex; gap:5px; overflow-x:auto; max-width:100%; padding-bottom:2px;" id="scanSigFilters">
+        <button class="f-pill active" data-sf="all" onclick="setScanSigFilter('all', this)">전체</button>
+        <button class="f-pill" data-sf="entry" onclick="setScanSigFilter('entry', this)">🔥 진입</button>
+        <button class="f-pill" data-sf="keltner" onclick="setScanSigFilter('keltner', this)">🚀 켈트너</button>
+        <button class="f-pill" data-sf="confluence" onclick="setScanSigFilter('confluence', this)">🌟 공명</button>
+        <button class="f-pill" data-sf="imminent" onclick="setScanSigFilter('imminent', this)">🔮 임박</button>
+        <button class="f-pill" data-sf="rare" onclick="setScanSigFilter('rare', this)">💎 대바닥</button>
+      </div>
+      <input class="scan-search" id="scanSearchInput" placeholder="결과 내 종목명·섹터 검색..." oninput="renderScannerResults()" />
+    </div>
+
+    <div id="scanEmptyPrompt" style="text-align:center; padding:38px 14px; color:var(--muted);">
+      <img src="/static/logo.png" alt="로고" style="width:58px;height:58px;border-radius:16px;margin-bottom:10px;" />
+      <div style="font-size:14.5px; font-weight:800; color:var(--text-strong); margin-bottom:5px;">
+        S&amp;P 100 + 국내 상위 50종목 70점+ 자동 발굴
+      </div>
+      <div style="font-size:12.4px; margin-bottom:14px;">
+        국내 50종목은 약 5초, 전체 150종목은 약 12~18초 만에 스캔됩니다.
+      </div>
+      <button class="btn btn-primary" style="padding:9px 18px;" onclick="startMarketScan(false)">🚀 지금 70점+ 종목 스캔 시작</button>
+    </div>
+
+    <div class="scan-table-wrap" id="scanTableWrap"></div>
+    <div class="scan-cards-mobile" id="scanCardsMobile"></div>
+  </div>
+</section>
+
 <!-- 모바일 하단 탭 바 -->
 <nav class="bottom-nav">
   <button class="bn-item active" id="bnList" onclick="switchMobileView('list')">
-    <span class="bn-ic">📋</span><span>종목 스캔</span>
+    <span class="bn-ic">📋</span><span>관심종목</span>
+  </button>
+  <button class="bn-item" id="bnScanner" onclick="switchMobileView('scanner')">
+    <span class="bn-ic">🏆</span><span>70점+발굴</span>
   </button>
   <button class="bn-item" id="bnDetail" onclick="switchMobileView('detail')">
-    <span class="bn-ic">📊</span><span>상세 판독</span>
+    <span class="bn-ic">📊</span><span>상세판독</span>
   </button>
   <button class="bn-item" onclick="openModal('guideModal')">
-    <span class="bn-ic">📖</span><span>1분 설명서</span>
+    <span class="bn-ic">📖</span><span>설명서</span>
   </button>
   <button class="bn-item" onclick="openModal('settingsModal')">
-    <span class="bn-ic">⚙️</span><span>설정·CSV</span>
+    <span class="bn-ic">⚙️</span><span>설정</span>
   </button>
 </nav>
 
@@ -847,19 +1114,41 @@ function isMobile() { return window.innerWidth <= 920; }
 
 function switchMobileView(view) {
   STATE.mobileView = view;
+  const isScan = (view === 'scanner');
+  document.body.classList.toggle('view-scanner', isScan);
   document.body.classList.toggle('m-view-list', view === 'list');
   document.body.classList.toggle('m-view-detail', view === 'detail');
+
   document.getElementById('bnList').classList.toggle('active', view === 'list');
+  document.getElementById('bnScanner').classList.toggle('active', isScan);
   document.getElementById('bnDetail').classList.toggle('active', view === 'detail');
 
+  const tabW = document.getElementById('tabWatchlist');
+  const tabS = document.getElementById('tabScanner');
+  if (tabW) tabW.classList.toggle('active', !isScan);
+  if (tabS) tabS.classList.toggle('active', isScan);
+
   const hTitle = document.getElementById('headerTitle');
-  if (isMobile() && view === 'detail' && STATE.detail) {
+  if (isScan) {
+    hTitle.textContent = isMobile() ? '70점+ 종목 발굴' : '스나이퍼 차트';
+    if (!SCAN.running && SCAN.items.length === 0) {
+      loadOrStartScanner(false);
+    }
+  } else if (isMobile() && view === 'detail' && STATE.detail) {
     hTitle.textContent = STATE.detail.name;
   } else {
     hTitle.textContent = '스나이퍼 차트';
   }
   if (view === 'detail' && STATE.detail) {
     requestAnimationFrame(() => drawAllCharts());
+  }
+}
+
+function switchTopTab(tab) {
+  if (tab === 'scanner') {
+    switchMobileView('scanner');
+  } else {
+    switchMobileView(isMobile() ? 'list' : 'detail');
   }
 }
 
@@ -1843,6 +2132,408 @@ function drawCrosshair(ctx, idx, xOf, yTop, yBot) {
 }
 
 window.addEventListener('resize', () => { if (STATE.detail) drawAllCharts(); });
+
+// =========================================================
+// v5 모바일/Vercel 전용: 무상태 배치 스캐너 (/api/scan_batch)
+// =========================================================
+const LS_SCAN_PREFIX = 'sniper_v5_scan_';
+let SCAN = {
+  market: 'all',      // 'all', 'kr50', 'sp100'
+  tf: '1d',           // '1d', '1wk'
+  sigFilter: 'all',
+  running: false,
+  cancelled: false,
+  runId: 0,
+  total: 150,
+  done: 0,
+  items: []
+};
+
+function scanCacheKey(market, tf) {
+  return `${LS_SCAN_PREFIX}${market}_${tf}`;
+}
+function loadScanCache(market, tf) {
+  try {
+    const raw = localStorage.getItem(scanCacheKey(market, tf));
+    if (!raw) return null;
+    const obj = JSON.parse(raw);
+    // 10분 이내 캐시 유효
+    if (obj && Array.isArray(obj.items) && (Date.now() - obj.ts) < 600000) {
+      return obj;
+    }
+  } catch (e) {}
+  return null;
+}
+function saveScanCache(market, tf, items, total) {
+  try {
+    localStorage.setItem(scanCacheKey(market, tf), JSON.stringify({
+      ts: Date.now(), total, items
+    }));
+  } catch (e) {}
+}
+
+function setScanMarket(m, btn) {
+  SCAN.market = m;
+  document.querySelectorAll('#scanMarketSeg button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  loadOrStartScanner(false);
+}
+
+function setScanTf(tf, btn) {
+  SCAN.tf = tf;
+  document.querySelectorAll('#scanTfSeg button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  loadOrStartScanner(false);
+}
+
+function setScanSigFilter(sf, btn) {
+  SCAN.sigFilter = sf;
+  document.querySelectorAll('#scanSigFilters button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderScannerResults();
+}
+
+function setScanButtonsRunning(running) {
+  SCAN.running = running;
+  document.getElementById('btnRunScan').disabled = running;
+  document.getElementById('btnForceScan').disabled = running;
+  document.getElementById('btnCancelScan').style.display = running ? 'inline-flex' : 'none';
+  document.getElementById('scanProgressBox').classList.toggle('show', running);
+}
+
+function loadOrStartScanner(force = false) {
+  if (!force) {
+    const cached = loadScanCache(SCAN.market, SCAN.tf);
+    if (cached && cached.items.length > 0) {
+      SCAN.items = cached.items;
+      SCAN.total = cached.total || cached.items.length;
+      SCAN.done = SCAN.total;
+      setScanButtonsRunning(false);
+      updateScannerKPIs(true);
+      renderScannerResults();
+      return;
+    }
+  }
+  startMarketScan(force);
+}
+
+function cancelMarketScan() {
+  SCAN.cancelled = true;
+  showToast('스캔을 중지했습니다.');
+}
+
+async function startMarketScan(force = false) {
+  const myRun = ++SCAN.runId;
+  SCAN.cancelled = false;
+  SCAN.items = [];
+  SCAN.done = 0;
+  SCAN.total = SCAN.market === 'kr50' ? 50 : (SCAN.market === 'sp100' ? 100 : 150);
+
+  setScanButtonsRunning(true);
+  document.getElementById('scanEmptyPrompt').style.display = 'none';
+  const mLabel = SCAN.market === 'kr50' ? '🇰🇷 국내 50' : (SCAN.market === 'sp100' ? '🇺🇸 S&P 100' : '🌐 전체 150');
+  document.getElementById('scanProgressLabel').textContent = `${mLabel} 스캔 시작...`;
+  document.getElementById('scanProgressPct').textContent = '0%';
+  document.getElementById('scanProgressFill').style.width = '3%';
+  updateScannerKPIs(false);
+  renderScannerResults();
+
+  const BATCH_SIZE = 10;
+  const offsets = [];
+  for (let off = 0; off < SCAN.total; off += BATCH_SIZE) offsets.push(off);
+
+  let cursor = 0;
+  let sharedFx = STATE.fxRate || null;
+  let sharedFxSrc = STATE.fxSource || 'live';
+
+  // 동시 2개 배치 워커로 Vercel 무료 타임아웃 없이 초고속 스캔!
+  const worker = async () => {
+    while (cursor < offsets.length) {
+      if (SCAN.cancelled || SCAN.runId !== myRun) return;
+      const off = offsets[cursor++];
+      try {
+        const res = await safeFetchJson('/api/scan_batch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            market: SCAN.market,
+            tf: SCAN.tf,
+            offset: off,
+            limit: BATCH_SIZE,
+            force: force,
+            fx_rate: sharedFx,
+            fx_source: sharedFxSrc,
+            settings: STATE.settings
+          })
+        }, 1);
+
+        if (SCAN.runId !== myRun) return;
+        if (res && res.ok) {
+          SCAN.total = res.total || SCAN.total;
+          if (res.fx_rate) { sharedFx = res.fx_rate; sharedFxSrc = res.fx_source || 'live'; }
+          const chunkItems = res.items || [];
+          SCAN.done = Math.min(SCAN.total, SCAN.done + Math.min(BATCH_SIZE, SCAN.total - off));
+          if (chunkItems.length) {
+            const merged = [...SCAN.items, ...chunkItems];
+            const map = new Map();
+            merged.forEach(x => map.set(x.ticker, x));
+            SCAN.items = Array.from(map.values()).sort((a, b) => (b.score - a.score) || (b.change_pct - a.change_pct));
+          }
+          const pct = Math.min(100, Math.round((SCAN.done / Math.max(1, SCAN.total)) * 100));
+          const pass70 = SCAN.items.filter(x => x.score >= 70).length;
+          document.getElementById('scanProgressLabel').textContent = `${mLabel} 스캔 중 (${SCAN.done}/${SCAN.total}) · 70점+ ${pass70}개 발견!`;
+          document.getElementById('scanProgressPct').textContent = `${pct}%`;
+          document.getElementById('scanProgressFill').style.width = `${Math.max(4, pct)}%`;
+          updateScannerKPIs(false);
+          renderScannerResults();
+        }
+      } catch (err) {
+        // 개별 배치 실패 시 다음 배치 계속 진행
+        SCAN.done = Math.min(SCAN.total, SCAN.done + BATCH_SIZE);
+      }
+    }
+  };
+
+  try {
+    await Promise.all([worker(), worker()]);
+  } finally {
+    if (SCAN.runId === myRun) {
+      setScanButtonsRunning(false);
+      updateScannerKPIs(false);
+      renderScannerResults();
+      if (!SCAN.cancelled && SCAN.items.length > 0) {
+        saveScanCache(SCAN.market, SCAN.tf, SCAN.items, SCAN.total);
+        const pass70 = SCAN.items.filter(x => x.score >= 70).length;
+        showToast(`${mLabel} 스캔 완료! 70점 이상 ${pass70}종목 발견!`);
+      }
+    }
+  }
+}
+
+function updateScannerKPIs(isCached = false) {
+  const all = SCAN.items;
+  const pass70 = all.filter(x => x.score >= 70);
+  const special = all.filter(x => x.keltner_fired || x.mtf_double);
+  const upsides = pass70.map(x => x.target1_pct).filter(v => typeof v === 'number' && !isNaN(v));
+  const avgUp = upsides.length ? (upsides.reduce((a, b) => a + b, 0) / upsides.length) : null;
+
+  document.getElementById('kpiDone').textContent = `${SCAN.done} / ${SCAN.total}`;
+  document.getElementById('kpiTimeSub').textContent = SCAN.running
+    ? '실시간 배치 스캔 진행 중...'
+    : (isCached ? '최근 스캔 캐시 (10분 유지)' : `${SCAN.tf === '1wk' ? '주봉' : '일봉'} 스캔 완료`);
+  document.getElementById('kpiPass70').textContent = `${pass70.length}개`;
+  const ratio = all.length ? Math.round((pass70.length / all.length) * 100) : 0;
+  document.getElementById('kpiPassRatio').textContent = `완료 대비 ${ratio}% 통과`;
+  document.getElementById('kpiSpecial').textContent = `${special.length}개`;
+  document.getElementById('kpiAvgUpside').textContent = avgUp !== null ? `+${avgUp.toFixed(1)}%` : '-';
+  const badgeEl = document.getElementById('scanTabBadge');
+  if (badgeEl) badgeEl.textContent = pass70.length > 0 ? `${pass70.length}개` : `${SCAN.total}`;
+}
+
+function renderScannerResults() {
+  const tableWrap = document.getElementById('scanTableWrap');
+  const cardsWrap = document.getElementById('scanCardsMobile');
+  const emptyPrompt = document.getElementById('scanEmptyPrompt');
+
+  if (SCAN.items.length === 0 && !SCAN.running) {
+    emptyPrompt.style.display = 'block';
+    tableWrap.innerHTML = '';
+    cardsWrap.innerHTML = '';
+    return;
+  }
+  emptyPrompt.style.display = 'none';
+
+  const minScore = Number(document.getElementById('scanMinScore').value || 70);
+  const q = (document.getElementById('scanSearchInput').value || '').trim().toLowerCase();
+  const wlSet = new Set((STATE.watchlist || []).map(x => (x.ticker || '').toUpperCase()));
+
+  const filtered = SCAN.items.filter(it => {
+    if (it.score < minScore) return false;
+    if (SCAN.sigFilter === 'entry' && it.grade.code !== 'entry') return false;
+    if (SCAN.sigFilter === 'keltner' && !it.keltner_fired && !it.keltner_imminent) return false;
+    if (SCAN.sigFilter === 'confluence' && !it.mtf_double) return false;
+    if (SCAN.sigFilter === 'imminent' && it.grade.code !== 'imminent') return false;
+    if (SCAN.sigFilter === 'rare' && !it.rare_bottom) return false;
+    if (q) {
+      const hay = `${it.name} ${it.ticker} ${it.sector || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (filtered.length === 0) {
+    const topItem = SCAN.items[0];
+    const msg = SCAN.running
+      ? '스캔 중입니다... 조건에 맞는 종목이 나오면 바로 표시돼요!'
+      : (topItem
+          ? `현재 조건(${minScore}점+) 종목이 없어요. 최고 점수는 <b>${topItem.name} (${topItem.score}점)</b>입니다. 기준을 낮춰보세요.`
+          : '결과가 없습니다.');
+    const emptyHtml = `
+      <div style="text-align:center; padding:34px 14px; color:var(--muted);">
+        <div style="font-size:13.5px; line-height:1.6; margin-bottom:10px;">${msg}</div>
+        ${(!SCAN.running && minScore > 0) ? `<button class="btn btn-sm" onclick="document.getElementById('scanMinScore').value='0'; renderScannerResults();">📋 전체 점수순 보기</button>` : ''}
+      </div>
+    `;
+    tableWrap.innerHTML = emptyHtml;
+    cardsWrap.innerHTML = emptyHtml;
+    return;
+  }
+
+  // 1) Desktop Table
+  tableWrap.innerHTML = `
+    <table class="scan-table">
+      <thead>
+        <tr>
+          <th style="width:42px;">순위</th>
+          <th>종목 / 섹터</th>
+          <th>현재가 (원화)</th>
+          <th style="text-align:center;">점수</th>
+          <th>판정 &amp; 핵심 신호</th>
+          <th>1차 목표 매도가</th>
+          <th style="text-align:right;">동작</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${filtered.map((it, idx) => {
+          const rCls = idx === 0 ? 'rank-1' : (idx === 1 ? 'rank-2' : (idx === 2 ? 'rank-3' : ''));
+          const spCls = it.score >= 80 ? 'sp-80' : (it.score >= 70 ? 'sp-70' : (it.score >= 60 ? 'sp-mid' : 'sp-low'));
+          const chgCls = it.change_pct >= 0 ? 'txt-up' : 'txt-down';
+          const sign = it.change_pct >= 0 ? '+' : '';
+          const mkLbl = it.market === 'KR' ? '🇰🇷 국내50' : '🇺🇸 S&P100';
+          const inWl = wlSet.has(it.ticker.toUpperCase());
+          const safeName = it.name.replace(/'/g, "\\'");
+          const sigTags = (it.pre_signals || []).slice(0, 2).map(p =>
+            `<span class="mini-tag mt-${p.type}">${p.tag || p.title.split('!')[0]}</span>`
+          ).join('');
+          const t1Html = it.target1_price
+            ? `<div style="font-weight:900;color:var(--text-strong);">${fmtKRW(it.target1_price)}</div>
+               <div style="font-size:11.2px;font-weight:800;color:var(--up);">+${Number(it.target1_pct || 0).toFixed(1)}% <span style="color:var(--muted);font-weight:600;">(최대 +${Number(it.max_upside_pct || 0).toFixed(0)}%)</span></div>`
+            : '-';
+          return `
+            <tr onclick="openScannedStock('${it.ticker}', '${safeName}', '${it.market}')">
+              <td><span class="rank-num ${rCls}">${idx + 1}</span></td>
+              <td>
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <span style="font-weight:900;color:var(--text-strong);">${it.name}</span>
+                  <span class="mk-tag mk-${it.market}">${mkLbl}</span>
+                </div>
+                <div style="font-size:11.2px;color:var(--muted);margin-top:2px;">${it.ticker}${it.sector ? ' · ' + it.sector : ''} · ADX ${it.adx} · RSI ${it.rsi}</div>
+              </td>
+              <td>
+                <div style="font-weight:900;color:var(--text-strong);">${fmtKRW(it.price)}</div>
+                <div class="${chgCls}" style="font-size:12px;font-weight:800;">${sign}${it.change_pct.toFixed(2)}%</div>
+              </td>
+              <td style="text-align:center;"><span class="score-pill-lg ${spCls}">${it.score}점</span></td>
+              <td>
+                <div style="display:flex;flex-direction:column;gap:4px;">
+                  <span class="badge b-${it.grade.code}">${it.grade.badge}</span>
+                  ${sigTags ? `<div style="display:flex;gap:4px;flex-wrap:wrap;">${sigTags}</div>` : ''}
+                </div>
+              </td>
+              <td>${t1Html}</td>
+              <td style="text-align:right;white-space:nowrap;" onclick="event.stopPropagation()">
+                <button class="btn btn-sm btn-primary" onclick="openScannedStock('${it.ticker}', '${safeName}', '${it.market}')">📊 차트</button>
+                <button class="btn btn-sm" style="margin-left:4px;" ${inWl ? 'disabled' : ''} onclick="addScannedToWatchlist(this, '${it.ticker}', '${safeName}', '${it.market}')">${inWl ? '✓ 담김' : '+ 관심'}</button>
+              </td>
+            </tr>
+          `;
+        }).join('')}
+      </tbody>
+    </table>
+  `;
+
+  // 2) Mobile Card List (super clean on iPhone!)
+  cardsWrap.innerHTML = filtered.map((it, idx) => {
+    const rCls = idx === 0 ? 'rank-1' : (idx === 1 ? 'rank-2' : (idx === 2 ? 'rank-3' : ''));
+    const spCls = it.score >= 80 ? 'sp-80' : (it.score >= 70 ? 'sp-70' : (it.score >= 60 ? 'sp-mid' : 'sp-low'));
+    const chgCls = it.change_pct >= 0 ? 'txt-up' : 'txt-down';
+    const sign = it.change_pct >= 0 ? '+' : '';
+    const mkLbl = it.market === 'KR' ? '🇰🇷 국내' : '🇺🇸 미국';
+    const inWl = wlSet.has(it.ticker.toUpperCase());
+    const safeName = it.name.replace(/'/g, "\\'");
+    const sigTags = (it.pre_signals || []).slice(0, 2).map(p =>
+      `<span class="mini-tag mt-${p.type}">${p.tag || p.title.split('!')[0]}</span>`
+    ).join('');
+    return `
+      <div class="sc-card" onclick="openScannedStock('${it.ticker}', '${safeName}', '${it.market}')">
+        <div class="sc-card-top">
+          <div style="display:flex;align-items:center;gap:7px;min-width:0;">
+            <span class="rank-num ${rCls}">${idx + 1}</span>
+            <div style="min-width:0;">
+              <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+                <span style="font-weight:900;font-size:14.5px;color:var(--text-strong);">${it.name}</span>
+                <span class="mk-tag mk-${it.market}">${mkLbl}</span>
+              </div>
+              <div style="font-size:11px;color:var(--muted);">${it.ticker}${it.sector ? ' · ' + it.sector : ''}</div>
+            </div>
+          </div>
+          <span class="score-pill-lg ${spCls}">${it.score}점</span>
+        </div>
+        <div class="sc-card-mid">
+          <div>
+            <span style="font-size:15.5px;font-weight:900;color:var(--text-strong);">${fmtKRW(it.price)}</span>
+            <span class="${chgCls}" style="font-size:12.5px;font-weight:800;margin-left:5px;">${sign}${it.change_pct.toFixed(2)}%</span>
+          </div>
+          ${it.target1_price ? `<span style="font-size:11.8px;font-weight:800;color:var(--good);">🎯 1차 ${fmtCompactKRW(it.target1_price)} (+${Number(it.target1_pct||0).toFixed(0)}%)</span>` : ''}
+        </div>
+        <div style="margin-top:7px;display:flex;flex-wrap:wrap;gap:4px;">
+          <span class="badge b-${it.grade.code}">${it.grade.badge}</span>
+          ${sigTags}
+        </div>
+        <div class="sc-card-bot" onclick="event.stopPropagation()">
+          <span style="font-size:11.2px;color:var(--muted);">ADX ${it.adx} · RSI ${it.rsi}</span>
+          <div style="display:flex;gap:6px;">
+            <button class="btn btn-sm" ${inWl ? 'disabled' : ''} onclick="addScannedToWatchlist(this, '${it.ticker}', '${safeName}', '${it.market}')">${inWl ? '✓ 담김' : '+ 관심'}</button>
+            <button class="btn btn-sm btn-primary" onclick="openScannedStock('${it.ticker}', '${safeName}', '${it.market}')">📊 차트 보기</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+async function openScannedStock(ticker, name, market) {
+  if (STATE.tf !== SCAN.tf) {
+    STATE.tf = SCAN.tf;
+    document.querySelectorAll('.tf-btn').forEach(b => b.classList.toggle('active', b.dataset.tf === STATE.tf));
+  }
+  switchMobileView('detail');
+  STATE.activeTicker = ticker;
+  renderSidebar();
+  setLoading(true);
+  try {
+    const res = await safeFetchJson('/api/stock', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ticker, name, market: market || '', tf: STATE.tf, force: false, settings: STATE.settings
+      })
+    });
+    if (!res.ok) throw new Error(res.error || '종목 상세 조회 실패');
+    STATE.detail = res.data;
+    STATE.hoverIdx = -1;
+    renderMain();
+    if (isMobile()) document.getElementById('headerTitle').textContent = STATE.detail.name;
+    showToast(`${name} 정밀 분석 완료!`);
+  } catch (e) {
+    showToast(e.message);
+  } finally {
+    setLoading(false);
+  }
+}
+
+function addScannedToWatchlist(btn, ticker, name, market) {
+  if (!STATE.watchlist.some(x => x.ticker.toUpperCase() === ticker.toUpperCase())) {
+    STATE.watchlist.unshift({ ticker, name, market: market || (ticker.endsWith('.KS') || ticker.endsWith('.KQ') ? 'KR' : 'US') });
+    saveLocalWatchlist(STATE.watchlist);
+  }
+  btn.disabled = true;
+  btn.textContent = '✓ 담김';
+  showToast(`${name}을(를) 내 폰 관심 종목에 저장했어요!`);
+  // 관심목록도 백그라운드 동기화
+  refreshAll(false);
+}
+
 window.addEventListener('DOMContentLoaded', () => refreshAll(false));
 </script>
 </body>
