@@ -1,0 +1,212 @@
+# -*- coding: utf-8 -*-
+"""
+Vercel 통합 Python 엔트리포인트 (api/index.py)
+- Vercel 기본 엔트리포인트 위치(api/index.py)에 배치해 PYTHON_ENTRYPOINT_NOT_FOUND 오류를 원천 차단
+- /api/ping, /api/state, /api/stock, /api/resolve, /api/csv 모든 요청을 단일 핸들러로 처리
+"""
+import concurrent.futures
+import os
+import sys
+import time
+import urllib.parse
+from http.server import BaseHTTPRequestHandler
+
+_API_DIR = os.path.dirname(os.path.abspath(__file__))
+_ROOT_DIR = os.path.dirname(_API_DIR)
+_PUBLIC_DIR = os.path.join(_ROOT_DIR, "public")
+
+if _API_DIR not in sys.path:
+    sys.path.insert(0, _API_DIR)
+
+from _lib.common import (
+    APP_VERSION,
+    DEFAULT_WATCHLIST,
+    analyze_bars,
+    analyze_one_item,
+    get_effective_fx,
+    merge_settings,
+    parse_csv_bars,
+    read_json_body,
+    resolve_user_ticker,
+    send_json,
+    send_options,
+)
+
+
+def _extract_route(raw_path):
+    parsed = urllib.parse.urlparse(raw_path)
+    qs = urllib.parse.parse_qs(parsed.query)
+    if "__route" in qs and qs["__route"]:
+        sub = qs["__route"][0].strip().lstrip("/")
+        route = "/api/" + sub
+    else:
+        route = parsed.path
+    return route, qs
+
+
+def _handle_state(tf, force, watchlist, raw_settings):
+    settings = merge_settings(raw_settings)
+    wl = watchlist if (isinstance(watchlist, list) and len(watchlist) > 0) else list(DEFAULT_WATCHLIST)
+    wl = wl[:25]
+    fx_rate, fx_source = get_effective_fx(settings, force=force)
+
+    ordered = [None] * len(wl)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, max(1, len(wl)))) as pool:
+        fut_map = {
+            pool.submit(analyze_one_item, item, tf, settings, fx_rate, force, False): idx
+            for idx, item in enumerate(wl)
+        }
+        for fut in concurrent.futures.as_completed(fut_map):
+            idx = fut_map[fut]
+            try:
+                ordered[idx] = fut.result()
+            except Exception as e:
+                ordered[idx] = {
+                    "ticker": wl[idx].get("ticker", "?"),
+                    "name": wl[idx].get("name", "?"),
+                    "error": str(e),
+                }
+
+    return {
+        "ok": True,
+        "version": APP_VERSION,
+        "fx_rate": fx_rate,
+        "fx_source": fx_source,
+        "timeframe": tf,
+        "settings": settings,
+        "items": [x for x in ordered if x is not None],
+    }
+
+
+def _handle_stock(ticker, name, market, tf, force, raw_settings):
+    if not ticker:
+        return {"ok": False, "error": "ticker가 필요합니다."}, 400
+    settings = merge_settings(raw_settings)
+    fx_rate, fx_source = get_effective_fx(settings, force=False)
+    fallback = next((x for x in DEFAULT_WATCHLIST if x["ticker"] == ticker), {})
+    item = {
+        "ticker": ticker,
+        "name": name or fallback.get("name") or ticker,
+        "market": market or fallback.get("market") or "",
+    }
+    detail = analyze_one_item(item, tf, settings, fx_rate, force=force, include_chart=True)
+    return {"ok": True, "fx_rate": fx_rate, "fx_source": fx_source, "data": detail}, 200
+
+
+def _serve_static_fallback(req_handler, route):
+    rel = "index.html" if route in ("", "/", "/index.html") else route.lstrip("/")
+    rel = os.path.normpath(rel)
+    if rel.startswith(".."):
+        send_json(req_handler, {"ok": False, "error": "Forbidden"}, status=403)
+        return
+    fpath = os.path.join(_PUBLIC_DIR, rel)
+    if not os.path.isfile(fpath):
+        send_json(req_handler, {"ok": False, "error": f"Not Found: {route}"}, status=404)
+        return
+    with open(fpath, "rb") as f:
+        data = f.read()
+    ctype = (
+        "text/html; charset=utf-8" if fpath.endswith(".html") else
+        "application/json; charset=utf-8" if fpath.endswith(".json") else
+        "image/png" if fpath.endswith(".png") else
+        "image/x-icon" if fpath.endswith(".ico") else
+        "application/octet-stream"
+    )
+    req_handler.send_response(200)
+    req_handler.send_header("Content-Type", ctype)
+    req_handler.send_header("Content-Length", str(len(data)))
+    req_handler.end_headers()
+    req_handler.wfile.write(data)
+
+
+class handler(BaseHTTPRequestHandler):
+    def do_OPTIONS(self):
+        send_options(self)
+
+    def do_GET(self):
+        try:
+            route, qs = _extract_route(self.path)
+
+            if route in ("/api/ping", "/api", "/api/index", "/api/index.py"):
+                send_json(self, {"ok": True, "version": APP_VERSION})
+                return
+
+            if route == "/api/state":
+                tf = qs.get("tf", ["1d"])[0]
+                force = qs.get("force", ["0"])[0] == "1"
+                send_json(self, _handle_state(tf, force, None, None))
+                return
+
+            if route == "/api/stock":
+                ticker = qs.get("ticker", [""])[0].strip()
+                name = qs.get("name", [""])[0].strip()
+                market = qs.get("market", [""])[0].strip()
+                tf = qs.get("tf", ["1d"])[0]
+                force = qs.get("force", ["0"])[0] == "1"
+                res, code = _handle_stock(ticker, name, market, tf, force, None)
+                send_json(self, res, status=code)
+                return
+
+            _serve_static_fallback(self, route)
+        except Exception as e:
+            send_json(self, {"ok": False, "error": str(e)}, status=500)
+
+    def do_POST(self):
+        try:
+            route, _ = _extract_route(self.path)
+            body = read_json_body(self)
+
+            if route == "/api/state":
+                tf = body.get("tf", "1d")
+                force = bool(body.get("force", False))
+                res = _handle_state(tf, force, body.get("watchlist"), body.get("settings"))
+                send_json(self, res)
+                return
+
+            if route == "/api/stock":
+                ticker = str(body.get("ticker", "")).strip()
+                name = str(body.get("name", "")).strip()
+                market = str(body.get("market", "")).strip()
+                tf = body.get("tf", "1d")
+                force = bool(body.get("force", False))
+                res, code = _handle_stock(ticker, name, market, tf, force, body.get("settings"))
+                send_json(self, res, status=code)
+                return
+
+            if route == "/api/resolve":
+                raw_q = str(body.get("query", "")).strip()
+                custom_name = str(body.get("name", "")).strip()
+                tf = body.get("tf", "1d")
+                settings = merge_settings(body.get("settings"))
+                resolved = resolve_user_ticker(raw_q, custom_name)
+                if not resolved:
+                    send_json(self, {"ok": False, "error": "종목명 또는 티커를 입력해 주세요."}, status=400)
+                    return
+                fx_rate, fx_source = get_effective_fx(settings, force=False)
+                detail = analyze_one_item(resolved, tf, settings, fx_rate, force=True, include_chart=True)
+                resolved["ticker"] = detail["ticker"]
+                send_json(self, {"ok": True, "item": resolved, "fx_rate": fx_rate, "fx_source": fx_source, "data": detail})
+                return
+
+            if route == "/api/csv":
+                csv_text = body.get("csv", "")
+                name = str(body.get("name", "CSV 종목")).strip() or "CSV 종목"
+                currency = body.get("currency", "KRW")
+                settings = merge_settings(body.get("settings"))
+                bars = parse_csv_bars(csv_text)
+                fx_rate, _ = get_effective_fx(settings, force=False)
+                res = analyze_bars(bars, settings=settings, fx_rate=fx_rate, currency=currency, timeframe="1d")
+                detail = {
+                    "ticker": "CSV",
+                    "name": name,
+                    "market": "KR" if currency == "KRW" else "US",
+                    "source": "csv",
+                    "fetched_at": time.strftime("%H:%M:%S"),
+                    **res,
+                }
+                send_json(self, {"ok": True, "data": detail})
+                return
+
+            send_json(self, {"ok": False, "error": f"Unknown API route: {route}"}, status=404)
+        except Exception as e:
+            send_json(self, {"ok": False, "error": str(e)}, status=500)
