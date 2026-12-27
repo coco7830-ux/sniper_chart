@@ -156,7 +156,7 @@ def _handle_scan_batch(body):
     if market not in ("sp100", "kr50", "all"):
         market = "all"
     tf = body.get("tf", "1d")
-    if tf not in ("1d", "1wk"):
+    if tf not in ("4h", "1d", "1wk"):
         tf = "1d"
     offset = max(0, int(body.get("offset", 0)))
     limit = max(1, min(15, int(body.get("limit", 10))))

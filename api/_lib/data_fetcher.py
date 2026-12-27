@@ -397,14 +397,111 @@ def _fetch_naver_kr_ohlcv(ticker, timeframe="1d"):
     return None
 
 
-def _fetch_yahoo_direct(ticker, timeframe="1d"):
-    """야후 파이낸스 v8 실제 시세 조회 (429 일시 제한 시 짧은 재시도 포함)"""
-    if timeframe == "1mo":
-        rng, interval, min_bars = "10y", "1mo", 12
-    elif timeframe == "1wk":
-        rng, interval, min_bars = "5y", "1wk", 35
+def _aggregate_hourly_to_4h(hourly_rows, ticker, gmtoffset_sec=0, extended=False):
+    """
+    야후 1시간봉(60m) 실제 데이터를 240분봉(4시간봉)으로 정확히 집계합니다.
+    - 미국주식 + 프리·애프터 포함(extended=True):
+      현지 동부시각(EST/EDT) 4시간 블록(04~08 / 08~12 / 12~16 / 16~20시) 기준으로 하루 4봉 집계
+      (= 한국시각 18:00 / 22:00 / 02:00 / 06:00 — 토스증권 240분봉과 동일한 4시간 리듬!)
+    - 코인(-USD, 24시간): UTC 4시간 블록(00/04/08/12/16/20시)
+    - 한국주식 / 정규장 전용: 거래소 현지 날짜별 장 시작부터 4시간씩 묶음 (국내 09:00 / 13:00)
+    """
+    if not hourly_rows:
+        return []
+
+    hourly_rows.sort(key=lambda r: r["ts"])
+    kst_tz = datetime.timezone(datetime.timedelta(hours=9))
+    is_crypto = ticker.upper().endswith("-USD")
+    is_kr = ticker.upper().endswith((".KS", ".KQ"))
+
+    buckets = []
+    if is_crypto:
+        grouped = {}
+        order = []
+        for r in hourly_rows:
+            utc_dt = datetime.datetime.fromtimestamp(r["ts"], tz=datetime.timezone.utc)
+            key = (utc_dt.year, utc_dt.month, utc_dt.day, utc_dt.hour // 4)
+            if key not in grouped:
+                grouped[key] = []
+                order.append(key)
+            grouped[key].append(r)
+        buckets = [grouped[k] for k in order]
+    elif extended and not is_kr:
+        # 미국 프리·애프터 포함: 현지시각(EST/EDT) 4시간 블록 (04:00, 08:00, 12:00, 16:00) -> 하루 4봉!
+        exch_tz = datetime.timezone(datetime.timedelta(seconds=int(gmtoffset_sec or -18000)))
+        grouped = {}
+        order = []
+        for r in hourly_rows:
+            local_dt = datetime.datetime.fromtimestamp(r["ts"], tz=exch_tz)
+            slot = local_dt.hour // 4  # 04~07->1, 08~11->2, 12~15->3, 16~19->4
+            key = (local_dt.year, local_dt.month, local_dt.day, slot)
+            if key not in grouped:
+                grouped[key] = []
+                order.append(key)
+            grouped[key].append(r)
+        buckets = [grouped[k] for k in order]
     else:
-        rng, interval, min_bars = "2y", "1d", 35
+        exch_tz = datetime.timezone(datetime.timedelta(seconds=int(gmtoffset_sec or 0)))
+        by_day = {}
+        day_order = []
+        for r in hourly_rows:
+            local_dt = datetime.datetime.fromtimestamp(r["ts"], tz=exch_tz)
+            day_key = local_dt.strftime("%Y-%m-%d")
+            if day_key not in by_day:
+                by_day[day_key] = []
+                day_order.append(day_key)
+            by_day[day_key].append(r)
+
+        for dk in day_order:
+            day_rows = by_day[dk]
+            for start_i in range(0, len(day_rows), 4):
+                chunk = day_rows[start_i:start_i + 4]
+                if chunk:
+                    buckets.append(chunk)
+
+    out_bars = []
+    for chunk in buckets:
+        first_ts = chunk[0]["ts"]
+        kst_dt = datetime.datetime.fromtimestamp(first_ts, tz=kst_tz)
+        out_bars.append({
+            "date": kst_dt.strftime("%Y-%m-%d %H:%M"),
+            "open": chunk[0]["open"],
+            "high": max(x["high"] for x in chunk),
+            "low": min(x["low"] for x in chunk),
+            "close": chunk[-1]["close"],
+            "volume": sum(x["volume"] for x in chunk),
+        })
+    return out_bars
+
+
+def _fetch_yahoo_direct(ticker, timeframe="1d"):
+    """야후 파이낸스 v8 실제 시세 조회 (미국 4h는 프리·애프터마켓 포함 최우선 조회!)"""
+    is_4h = (timeframe == "4h")
+    is_kr = ticker.upper().endswith((".KS", ".KQ"))
+    is_crypto = ticker.upper().endswith("-USD")
+
+    if is_4h:
+        if not is_kr and not is_crypto:
+            # 미국주식: 프리·애프터마켓 포함(includePrePost=true) 최우선 -> 하루 4봉으로 토스 240분봉에 밀착!
+            range_plans = [
+                ("1y", "60m", 60, True),
+                ("6mo", "60m", 60, True),
+                ("60d", "60m", 60, True),
+                ("730d", "60m", 35, False),
+                ("1y", "60m", 35, False),
+            ]
+        else:
+            range_plans = [
+                ("730d", "60m", 35, False),
+                ("1y", "60m", 35, False),
+                ("6mo", "60m", 35, False),
+            ]
+    elif timeframe == "1mo":
+        range_plans = [("10y", "1mo", 12, False)]
+    elif timeframe == "1wk":
+        range_plans = [("5y", "1wk", 35, False)]
+    else:
+        range_plans = [("2y", "1d", 35, False)]
 
     candidates = [ticker]
     if ticker.endswith(".KS"):
@@ -413,69 +510,106 @@ def _fetch_yahoo_direct(ticker, timeframe="1d"):
     last_err = ""
     for cand in candidates:
         enc_c = urllib.parse.quote(cand, safe="")
-        for attempt in range(2):
-            host = "query1.finance.yahoo.com" if attempt == 0 else "query2.finance.yahoo.com"
-            url = f"https://{host}/v8/finance/chart/{enc_c}?range={rng}&interval={interval}&includeAdjustedClose=true"
-            try:
-                payload = _http_get_json(url, timeout=6)
-                results = payload.get("chart", {}).get("result")
-                if not results:
-                    err_obj = payload.get("chart", {}).get("error")
-                    if err_obj:
-                        last_err = str(err_obj.get("description") or err_obj)
+        for rng, interval, min_bars, use_prepost in range_plans:
+            pre_param = "&includePrePost=true" if use_prepost else ""
+            for attempt in range(2):
+                host = "query1.finance.yahoo.com" if attempt == 0 else "query2.finance.yahoo.com"
+                url = f"https://{host}/v8/finance/chart/{enc_c}?range={rng}&interval={interval}&includeAdjustedClose=true{pre_param}"
+                try:
+                    payload = _http_get_json(url, timeout=8 if is_4h else 6)
+                    results = payload.get("chart", {}).get("result")
+                    if not results:
+                        err_obj = payload.get("chart", {}).get("error")
+                        if err_obj:
+                            last_err = str(err_obj.get("description") or err_obj)
+                        continue
+                    res = results[0]
+                    meta = res.get("meta", {})
+                    ts_list = res.get("timestamp") or []
+                    quote = (res.get("indicators", {}).get("quote") or [{}])[0]
+                    opens = quote.get("open") or []
+                    highs = quote.get("high") or []
+                    lows = quote.get("low") or []
+                    closes = quote.get("close") or []
+                    vols = quote.get("volume") or []
+
+                    session_mode = "regular"
+                    if is_4h:
+                        hourly_rows = []
+                        for idx in range(len(ts_list)):
+                            o = opens[idx] if idx < len(opens) else None
+                            h = highs[idx] if idx < len(highs) else None
+                            l = lows[idx] if idx < len(lows) else None
+                            c = closes[idx] if idx < len(closes) else None
+                            v = vols[idx] if idx < len(vols) else 0
+                            if None in (o, h, l, c):
+                                continue
+                            try:
+                                fo, fh, fl, fc, fv = float(o), float(h), float(l), float(c), float(v or 0)
+                            except Exception:
+                                continue
+                            if not (math.isfinite(fo) and math.isfinite(fh) and math.isfinite(fl) and math.isfinite(fc) and fc > 0):
+                                continue
+                            hourly_rows.append({
+                                "ts": int(ts_list[idx]),
+                                "open": fo,
+                                "high": fh,
+                                "low": fl,
+                                "close": fc,
+                                "volume": fv if math.isfinite(fv) else 0.0,
+                            })
+                        default_off = 32400 if cand.endswith((".KS", ".KQ")) else (0 if cand.endswith("-USD") else -18000)
+                        gmtoff = meta.get("gmtoffset", default_off)
+                        bars = _aggregate_hourly_to_4h(hourly_rows, cand, gmtoffset_sec=gmtoff, extended=use_prepost)
+                        # 실제로 프리·애프터 봉(하루 3봉 이상)이 들어왔는지 검증
+                        if use_prepost and len(bars) >= min_bars:
+                            unique_days = len({b["date"][:10] for b in bars[-40:]})
+                            avg_bpd = len(bars[-40:]) / max(1, unique_days)
+                            session_mode = "extended" if avg_bpd >= 2.8 else "regular"
+                    else:
+                        bars = []
+                        for idx in range(len(ts_list)):
+                            o = opens[idx] if idx < len(opens) else None
+                            h = highs[idx] if idx < len(highs) else None
+                            l = lows[idx] if idx < len(lows) else None
+                            c = closes[idx] if idx < len(closes) else None
+                            v = vols[idx] if idx < len(vols) else 0
+                            if None in (o, h, l, c):
+                                continue
+                            try:
+                                fo, fh, fl, fc, fv = float(o), float(h), float(l), float(c), float(v or 0)
+                            except Exception:
+                                continue
+                            if not (math.isfinite(fo) and math.isfinite(fh) and math.isfinite(fl) and math.isfinite(fc) and fc > 0):
+                                continue
+                            dt = datetime.datetime.fromtimestamp(ts_list[idx], tz=datetime.timezone.utc)
+                            bars.append({
+                                "date": dt.strftime("%Y-%m-%d"),
+                                "open": fo,
+                                "high": fh,
+                                "low": fl,
+                                "close": fc,
+                                "volume": fv if math.isfinite(fv) else 0.0,
+                            })
+
+                    if len(bars) >= min_bars:
+                        currency = meta.get("currency", "KRW" if cand.endswith((".KS", ".KQ")) else "USD")
+                        return {
+                            "ticker": cand,
+                            "currency": currency,
+                            "source": "yahoo",
+                            "session_mode": session_mode,
+                            "bars": bars,
+                            "fetched_at": datetime.datetime.now().strftime("%H:%M:%S"),
+                        }, ""
+                except urllib.error.HTTPError as he:
+                    last_err = f"HTTP {he.code}"
+                    if he.code == 429:
+                        time.sleep(0.45)
                     continue
-                res = results[0]
-                meta = res.get("meta", {})
-                ts_list = res.get("timestamp") or []
-                quote = (res.get("indicators", {}).get("quote") or [{}])[0]
-                opens = quote.get("open") or []
-                highs = quote.get("high") or []
-                lows = quote.get("low") or []
-                closes = quote.get("close") or []
-                vols = quote.get("volume") or []
-
-                bars = []
-                for idx in range(len(ts_list)):
-                    o = opens[idx] if idx < len(opens) else None
-                    h = highs[idx] if idx < len(highs) else None
-                    l = lows[idx] if idx < len(lows) else None
-                    c = closes[idx] if idx < len(closes) else None
-                    v = vols[idx] if idx < len(vols) else 0
-                    if None in (o, h, l, c):
-                        continue
-                    try:
-                        fo, fh, fl, fc, fv = float(o), float(h), float(l), float(c), float(v or 0)
-                    except Exception:
-                        continue
-                    if not (math.isfinite(fo) and math.isfinite(fh) and math.isfinite(fl) and math.isfinite(fc) and fc > 0):
-                        continue
-                    dt = datetime.datetime.fromtimestamp(ts_list[idx], tz=datetime.timezone.utc)
-                    bars.append({
-                        "date": dt.strftime("%Y-%m-%d"),
-                        "open": fo,
-                        "high": fh,
-                        "low": fl,
-                        "close": fc,
-                        "volume": fv if math.isfinite(fv) else 0.0,
-                    })
-
-                if len(bars) >= min_bars:
-                    currency = meta.get("currency", "KRW" if cand.endswith((".KS", ".KQ")) else "USD")
-                    return {
-                        "ticker": cand,
-                        "currency": currency,
-                        "source": "yahoo",
-                        "bars": bars,
-                        "fetched_at": datetime.datetime.now().strftime("%H:%M:%S"),
-                    }, ""
-            except urllib.error.HTTPError as he:
-                last_err = f"HTTP {he.code}"
-                if he.code == 429:
-                    time.sleep(0.45)
-                continue
-            except Exception as e:
-                last_err = str(e)
-                continue
+                except Exception as e:
+                    last_err = str(e)
+                    continue
 
     return None, last_err
 
@@ -483,38 +617,41 @@ def _fetch_yahoo_direct(ticker, timeframe="1d"):
 def fetch_yahoo_ohlcv(ticker, timeframe="1d", force=False, cache_ttl=600):
     """
     실제 시세 조회 통합 함수 (환각/가짜 샘플 생성 절대 금지!)
-    - 한국 주식(.KS/.KQ): 네이버 금융(1차) -> 야후 파이낸스(2차)
-    - 미국/해외/코인: 야후 파이낸스(1차)
-    - 실제 시세를 가져오지 못하면 가짜 데이터 대신 명확한 예외(RuntimeError)를 발생시킵니다.
+    - 240분봉(4h): 미국주식은 프리·애프터 포함 60분봉(하루 4봉) 최우선 집계
+    - 한국 주식(.KS/.KQ) 일/주/월봉: 네이버 금융(1차) -> 야후 파이낸스(2차)
+    - 미국/해외/코인 일/주/월봉: 야후 파이낸스(1차)
     """
+    eff_ttl = min(cache_ttl, 300) if timeframe == "4h" else cache_ttl
     cache_key = (ticker.upper(), timeframe)
     now = time.time()
     if not force:
         with _CACHE_LOCK:
             cached = _CHART_CACHE.get(cache_key)
-            if cached and (now - cached["ts"] < cache_ttl):
+            if cached and (now - cached["ts"] < eff_ttl):
                 return cached["data"]
 
     is_kr = ticker.upper().endswith((".KS", ".KQ"))
     result_obj = None
     last_err = ""
 
-    if is_kr:
-        # 1차: 네이버 금융 실제 시세 (빠르고 정확하며 한국장 429 없음)
+    if timeframe == "4h":
+        result_obj, last_err = _fetch_yahoo_direct(ticker, timeframe="4h")
+    elif is_kr:
         result_obj = _fetch_naver_kr_ohlcv(ticker, timeframe=timeframe)
         if result_obj is None:
-            # 2차: 야후 파이낸스 자동 백업
             result_obj, last_err = _fetch_yahoo_direct(ticker, timeframe=timeframe)
     else:
         result_obj, last_err = _fetch_yahoo_direct(ticker, timeframe=timeframe)
 
     if result_obj is not None:
+        result_obj.setdefault("session_mode", "regular")
         with _CACHE_LOCK:
             _CHART_CACHE[cache_key] = {"data": result_obj, "ts": now}
         return result_obj
 
+    tf_note = " 240분봉" if timeframe == "4h" else ""
     raise RuntimeError(
-        f"'{ticker}'의 실제 시세를 불러오지 못했습니다. "
+        f"'{ticker}'의{tf_note} 실제 시세를 불러오지 못했습니다. "
         f"자동완성 목록에서 정확한 종목을 선택했는지 또는 인터넷 연결을 확인해 주세요."
         + (f" ({last_err})" if last_err else "")
     )

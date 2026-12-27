@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-title" content="스나이퍼차트" />
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="theme-color" content="#ffffff" />
-<title>스나이퍼 차트 판독기 v7.1 (구름대 안착 · 이중이평 · 정밀 채점)</title>
+<title>스나이퍼 차트 판독기 v8.1 (프리·애프터 240분봉 · 차트 확대 · 정밀 채점)</title>
 <link rel="manifest" href="/manifest.json" />
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
 <link rel="icon" type="image/png" href="/static/logo.png" />
@@ -828,7 +828,7 @@
     <img src="/static/logo.png" alt="스나이퍼 차트 마스코트" class="brand-logo-img" />
     <div class="brand-txt">
       <h1 id="headerTitle">스나이퍼 차트</h1>
-      <div class="brand-sub">구름대 안착 · 이중이평 관통 · 세부 득점 공개</div>
+      <div class="brand-sub">240분봉·일·주·월봉 · 구름대 안착 · 이중이평 관통</div>
     </div>
   </div>
 
@@ -843,6 +843,7 @@
 
   <div class="header-actions">
     <div class="tf-group desktop-only">
+      <button class="tf-btn" data-tf="4h" onclick="setTimeframe('4h')">⏱️ 240분</button>
       <button class="tf-btn active" data-tf="1d" onclick="setTimeframe('1d')">📅 일봉</button>
       <button class="tf-btn" data-tf="1wk" onclick="setTimeframe('1wk')">📆 주봉</button>
       <button class="tf-btn" data-tf="1mo" onclick="setTimeframe('1mo')">🗓️ 월봉</button>
@@ -856,6 +857,7 @@
 
 <div class="mobile-subbar">
   <div class="tf-group">
+    <button class="tf-btn" data-tf="4h" onclick="setTimeframe('4h')">240분</button>
     <button class="tf-btn active" data-tf="1d" onclick="setTimeframe('1d')">일봉</button>
     <button class="tf-btn" data-tf="1wk" onclick="setTimeframe('1wk')">주봉</button>
     <button class="tf-btn" data-tf="1mo" onclick="setTimeframe('1mo')">월봉</button>
@@ -929,6 +931,7 @@
           <button data-m="sp100" onclick="setScanMarket('sp100', this)">🇺🇸 S&amp;P 100</button>
         </div>
         <div class="scan-seg" id="scanTfSeg">
+          <button data-t="4h" onclick="setScanTf('4h', this)">240분</button>
           <button class="active" data-t="1d" onclick="setScanTf('1d', this)">일봉</button>
           <button data-t="1wk" onclick="setScanTf('1wk', this)">주봉</button>
         </div>
@@ -1175,6 +1178,7 @@ let STATE = {
   overlays: { ma: true, cloud: true, bb: true, kc: true, squeeze: true, vp: true, targets: true },
   bottomTab: 'obv',
   hoverIdx: -1,
+  chartBars: 75,
   openAxes: {},
   mtfOpen: false,
   mobileView: 'list'
@@ -1652,9 +1656,10 @@ function renderMain() {
   const L = d.latest;
   const chgCls = L.change_pct >= 0 ? 'txt-up' : 'txt-down';
   const sign = L.change_pct >= 0 ? '+' : '';
-  const tfKor = d.timeframe === '1wk' ? '주봉' : (d.timeframe === '1mo' ? '월봉' : '일봉');
-  const soonWin = d.soon_window || (d.timeframe === '1wk' ? '1~3주' : (d.timeframe === '1mo' ? '1~3개월' : '1~3거래일'));
-  const srcLabel = d.source === 'naver' ? `네이버 실제 시세 (${d.fetched_at})` : (d.source === 'yahoo' || d.source === 'live' ? `야후 실제 시세 (${d.fetched_at})` : 'CSV 데이터');
+  const tfKor = d.timeframe === '4h' ? '240분봉' : (d.timeframe === '1wk' ? '주봉' : (d.timeframe === '1mo' ? '월봉' : '일봉'));
+  const soonWin = d.soon_window || (d.timeframe === '4h' ? '4~12시간' : (d.timeframe === '1wk' ? '1~3주' : (d.timeframe === '1mo' ? '1~3개월' : '1~3거래일')));
+  const sessBadge = d.timeframe === '4h' ? (d.session_mode === 'extended' ? ' · 🌙프리·애프터' : ' · 정규장') : '';
+  const srcLabel = (d.source === 'naver' ? `네이버 실제 시세 (${d.fetched_at})` : (d.source === 'yahoo' || d.source === 'live' ? `야후 실제 시세 (${d.fetched_at})` : 'CSV 데이터')) + sessBadge;
 
   const wl = d.weekly_legend || {};
   const wlCls = wl.legend_triggered ? 'legend' : (wl.near_triggered ? 'near' : '');
@@ -1852,6 +1857,9 @@ function renderMain() {
       <div class="chart-controls">
         <div class="section-title" style="margin-bottom:0;">📊 원화 통합 차트</div>
         <div class="toggle-list">
+          <button class="t-chip ${STATE.chartBars === 55 ? 'on' : ''}" onclick="setChartBars(55)">🔍55봉</button>
+          <button class="t-chip ${STATE.chartBars === 75 ? 'on' : ''}" onclick="setChartBars(75)">75봉</button>
+          <button class="t-chip ${STATE.chartBars === 150 ? 'on' : ''}" onclick="setChartBars(150)">전체</button>
           <button class="t-chip ${STATE.overlays.targets ? 'tp-on' : ''}" onclick="toggleOverlay('targets')">🎯 매도가</button>
           <button class="t-chip ${STATE.overlays.kc ? 'kc-on' : ''}" onclick="toggleOverlay('kc')">🟠 켈트너</button>
           <button class="t-chip ${STATE.overlays.squeeze ? 'sq-on' : ''}" onclick="toggleOverlay('squeeze')">🟨 스퀴즈</button>
@@ -1873,17 +1881,34 @@ function renderMain() {
     </div>
   `;
 
-  updateHoverReadout(d.chart.dates.length - 1);
+  updateHoverReadout(getZoomedChart(d.chart).dates.length - 1);
   requestAnimationFrame(() => drawAllCharts());
 }
 
 function toggleOverlay(k) { STATE.overlays[k] = !STATE.overlays[k]; renderMain(); }
+function setChartBars(cnt) { STATE.chartBars = cnt; STATE.hoverIdx = -1; renderMain(); }
+function getZoomedChart(full) {
+  const total = (full.dates || []).length;
+  const keep = Math.min(total, STATE.chartBars || 75);
+  const s = total - keep;
+  const sl = (arr) => Array.isArray(arr) ? arr.slice(s) : arr;
+  return {
+    ...full,
+    dates: sl(full.dates), opens: sl(full.opens), highs: sl(full.highs), lows: sl(full.lows), closes: sl(full.closes),
+    volumes: sl(full.volumes), ma5: sl(full.ma5), ma20: sl(full.ma20), ma60: sl(full.ma60), ma120: sl(full.ma120), ma200: sl(full.ma200),
+    bb_up: sl(full.bb_up), bb_mid: sl(full.bb_mid), bb_lo: sl(full.bb_lo), kc_up: sl(full.kc_up), kc_lo: sl(full.kc_lo),
+    squeeze_on: sl(full.squeeze_on), kc_break_up_marks: sl(full.kc_break_up_marks),
+    cloud_break_marks: sl(full.cloud_break_marks), dual_ma_break_marks: sl(full.dual_ma_break_marks),
+    span_a: sl(full.span_a), span_b: sl(full.span_b), macd: sl(full.macd), macd_sig: sl(full.macd_sig), macd_hist: sl(full.macd_hist),
+    pdi: sl(full.pdi), mdi: sl(full.mdi), adx: sl(full.adx), rsi: sl(full.rsi), obv: sl(full.obv), obv_ma20: sl(full.obv_ma20)
+  };
+}
 function setBottomTab(t) { STATE.bottomTab = t; renderMain(); }
 
 function updateHoverReadout(idx) {
   const el = document.getElementById('hoverReadout');
   if (!el || !STATE.detail) return;
-  const c = STATE.detail.chart;
+  const c = getZoomedChart(STATE.detail.chart);
   if (idx < 0 || idx >= c.dates.length) idx = c.dates.length - 1;
   const h = c.highs[idx], l = c.lows[idx], cl = c.closes[idx];
   const pdi = c.pdi[idx], mdi = c.mdi[idx], adx = c.adx[idx], rsi = c.rsi[idx];
@@ -1922,7 +1947,7 @@ function setupHiDPI(canvas, cssHeight) {
 function drawAllCharts() {
   if (!STATE.detail) return;
   if (isMobile() && STATE.mobileView !== 'detail') return;
-  const c = STATE.detail.chart;
+  const c = getZoomedChart(STATE.detail.chart);
   const n = c.dates.length;
   const futN = STATE.overlays.cloud ? Math.min(14, (c.future_span_a || []).length) : 0;
   const padL = 8, padR = isMobile() ? 64 : 84;
@@ -1936,11 +1961,14 @@ function drawAllCharts() {
   ];
 
   const handlePointer = (el, clientX) => {
+    if (!STATE.detail) return;
+    const zc = getZoomedChart(STATE.detail.chart);
+    const curN = zc.dates.length;
+    const curFut = STATE.overlays.cloud ? Math.min(14, (zc.future_span_a || []).length) : 0;
     const rect = el.getBoundingClientRect();
     const x = clientX - rect.left;
     const plotW = rect.width - padL - padR;
-    const totalSlots = n + futN;
-    const idx = Math.max(0, Math.min(n - 1, Math.floor(((x - padL) / plotW) * totalSlots)));
+    const idx = Math.max(0, Math.min(curN - 1, Math.floor(((x - padL) / plotW) * (curN + curFut))));
     if (STATE.hoverIdx !== idx) {
       STATE.hoverIdx = idx;
       updateHoverReadout(idx);
@@ -1999,15 +2027,24 @@ function drawPriceChart(c, n, futN, padL, padR, cssH) {
   const xOf = (i) => padL + (i + 0.5) * step;
 
   let minP = Infinity, maxP = -Infinity;
-  const consider = (arr) => {
+  for (const v of c.lows) if (v !== null && v !== undefined && v < minP) minP = v;
+  for (const v of c.highs) if (v !== null && v !== undefined && v > maxP) maxP = v;
+  const candleSpan = Math.max(maxP - minP, maxP * 0.05);
+  const softLow = minP - candleSpan * 0.35;
+  const softHigh = maxP + candleSpan * 0.35;
+  const considerSoft = (arr) => {
     if (!arr) return;
-    for (const v of arr) { if (v !== null && v !== undefined) { if (v < minP) minP = v; if (v > maxP) maxP = v; } }
+    for (const v of arr) {
+      if (v !== null && v !== undefined && v >= softLow && v <= softHigh) {
+        if (v < minP) minP = v;
+        if (v > maxP) maxP = v;
+      }
+    }
   };
-  consider(c.lows); consider(c.highs);
-  if (STATE.overlays.bb) { consider(c.bb_up); consider(c.bb_lo); }
-  if (STATE.overlays.kc) { consider(c.kc_up); consider(c.kc_lo); }
-  if (STATE.overlays.cloud) { consider(c.span_a); consider(c.span_b); consider((c.future_span_a||[]).slice(0, futN)); consider((c.future_span_b||[]).slice(0, futN)); }
-  if (STATE.overlays.ma) consider(c.ma200);
+  if (STATE.overlays.bb) { considerSoft(c.bb_up); considerSoft(c.bb_lo); }
+  if (STATE.overlays.kc) { considerSoft(c.kc_up); considerSoft(c.kc_lo); }
+  if (STATE.overlays.cloud) { considerSoft(c.span_a); considerSoft(c.span_b); considerSoft((c.future_span_a||[]).slice(0, futN)); considerSoft((c.future_span_b||[]).slice(0, futN)); }
+  if (STATE.overlays.ma) { considerSoft(c.ma120); considerSoft(c.ma200); }
 
   const targets = (STATE.detail.sell_targets && STATE.detail.sell_targets.targets) || [];
   if (STATE.overlays.targets && targets.length) {
@@ -2090,6 +2127,7 @@ function drawPriceChart(c, n, futN, padL, padR, cssH) {
     drawLineSeries(ctx, c.ma5, xOf, yOf, '#16a34a', 1.1);
     drawLineSeries(ctx, c.ma20, xOf, yOf, '#e11d48', 1.5);
     drawLineSeries(ctx, c.ma60, xOf, yOf, '#f97316', 1.2);
+    drawLineSeries(ctx, c.ma120, xOf, yOf, '#0284c7', 1.4);
     drawLineSeries(ctx, c.ma200, xOf, yOf, '#7c3aed', 1.8);
   }
 
@@ -2148,7 +2186,8 @@ function drawPriceChart(c, n, futN, padL, padR, cssH) {
   const ticks = isMobile() ? 4 : 5;
   for (let t = 0; t < ticks; t++) {
     const idx = Math.floor((n - 1) * (t / (ticks - 1)));
-    ctx.fillText(c.dates[idx].slice(2), xOf(idx), h - 6);
+    const rawDt = c.dates[idx] || '';
+    ctx.fillText(rawDt.length > 10 ? rawDt.slice(5) : rawDt.slice(2), xOf(idx), h - 6);
   }
 
   ctx.textAlign = 'left'; ctx.font = 'bold 10.5px sans-serif';
@@ -2441,7 +2480,7 @@ function updateScannerKPIs(isCached = false) {
   document.getElementById('kpiDone').textContent = `${SCAN.done} / ${SCAN.total}`;
   document.getElementById('kpiTimeSub').textContent = SCAN.running
     ? '실시간 배치 스캔 진행 중...'
-    : (isCached ? '최근 스캔 캐시 (10분 유지)' : `${SCAN.tf === '1wk' ? '주봉' : '일봉'} 스캔 완료`);
+    : (isCached ? '최근 스캔 캐시 (10분 유지)' : `${SCAN.tf === '4h' ? '240분봉' : (SCAN.tf === '1wk' ? '주봉' : '일봉')} 스캔 완료`);
   document.getElementById('kpiPass70').textContent = `${pass70.length}개`;
   const ratio = all.length ? Math.round((pass70.length / all.length) * 100) : 0;
   document.getElementById('kpiPassRatio').textContent = `완료 대비 ${ratio}% 통과`;

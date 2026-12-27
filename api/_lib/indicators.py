@@ -30,6 +30,8 @@ DEFAULT_SETTINGS = {
 
 
 def timeframe_unit(timeframe):
+    if timeframe == "4h":
+        return "봉(4h)"
     if timeframe == "1wk":
         return "주"
     if timeframe == "1mo":
@@ -343,14 +345,16 @@ def calc_volume_profile(highs, lows, closes, volumes, lookback=160, bins=24):
 
 
 def resample_bars(bars, mode="1wk"):
-    """일봉 데이터를 주봉(1wk) 또는 월봉(1mo)으로 자동 집계"""
+    """분봉/일봉 데이터를 일봉(1d)·주봉(1wk)·월봉(1mo)으로 자동 집계"""
     groups = {}
     order = []
     for b in bars:
         ds = str(b.get("date", ""))[:10]
         try:
             dt = datetime.datetime.strptime(ds, "%Y-%m-%d").date()
-            if mode == "1wk":
+            if mode == "1d":
+                key = ds
+            elif mode == "1wk":
                 iso = dt.isocalendar()
                 key = f"{iso[0]}-W{iso[1]:02d}"
             else:
@@ -888,7 +892,7 @@ def detect_cloud_breakout(opens, highs, lows, closes, volumes, vol_ma20, ma20, s
     n = len(closes)
     i = n - 1
     unit = timeframe_unit(timeframe)
-    ma20_lbl = "20주선" if timeframe == "1wk" else ("20월선" if timeframe == "1mo" else "20일선")
+    ma20_lbl = "240분 20선" if timeframe == "4h" else ("20주선" if timeframe == "1wk" else ("20월선" if timeframe == "1mo" else "20일선"))
     marks = [False] * n
 
     def ctop(k):
@@ -928,9 +932,9 @@ def detect_cloud_breakout(opens, highs, lows, closes, volumes, vol_ma20, ma20, s
     above_cloud = p > cur_top
     in_cloud = cur_bot <= p <= cur_top
 
-    # 최근 15봉 내 구름 상단 돌파 지점 찾기
+    # 최근 20봉 내 구름 상단 돌파 지점 찾기 (돌파 직후 1~2주 안착 흐름이 절벽처럼 끊기지 않게 보호)
     cross_idx = None
-    for k in range(i, max(0, i - 16), -1):
+    for k in range(i, max(0, i - 21), -1):
         if marks[k]:
             cross_idx = k
             break
@@ -1027,8 +1031,8 @@ def detect_cloud_breakout(opens, highs, lows, closes, volumes, vol_ma20, ma20, s
         )
     elif above_cloud and ma20_above_cloud and chikou_open:
         tier = "trend"
-        pts = 3
-        tag = ""
+        pts = 6 if future_bullish else 4
+        tag = "☁️ 구름 위 안착 유지" if future_bullish else ""
         title = ""
         detail = ""
     else:
@@ -1063,7 +1067,7 @@ def detect_dual_ma_breakout(opens, closes, volumes, vol_ma20, ma20, ma60, ma120,
     n = len(closes)
     i = n - 1
     unit = timeframe_unit(timeframe)
-    suf = "주선" if timeframe == "1wk" else ("월선" if timeframe == "1mo" else "일선")
+    suf = "선(240분)" if timeframe == "4h" else ("주선" if timeframe == "1wk" else ("월선" if timeframe == "1mo" else "일선"))
     marks = [False] * n
 
     pairs = [
@@ -1100,10 +1104,10 @@ def detect_dual_ma_breakout(opens, closes, volumes, vol_ma20, ma20, ma60, ma120,
             continue
         spread_pct = (hi_now - lo_now) / lo_now * 100.0
 
-        # 1) 최근 1~7봉 안에 두 이평선 아래 -> 두 이평선 위 동시 관통 돌파 검사
+        # 1) 최근 1~20봉 안에 두 이평선 아래 -> 두 이평선 위 동시 관통 돌파 및 안착 유지 검사
         pierced_from = None
         if p > hi_now:
-            for k in range(i - 1, max(-1, i - 8), -1):
+            for k in range(i - 1, max(-1, i - 21), -1):
                 if ma_a[k] is None or ma_b[k] is None:
                     continue
                 if closes[k] < min(ma_a[k], ma_b[k]):
@@ -1111,6 +1115,7 @@ def detect_dual_ma_breakout(opens, closes, volumes, vol_ma20, ma20, ma60, ma120,
                     break
 
         if pierced_from is not None:
+            bars_since = i - pierced_from
             checks = []
             if spread_pct <= 7.0:
                 checks.append(f"두 선 {spread_pct:.1f}% 수렴 돌파")
@@ -1136,7 +1141,18 @@ def detect_dual_ma_breakout(opens, closes, volumes, vol_ma20, ma20, ma60, ma120,
             if slope_ok:
                 checks.append("장기선 하락 진정(횡보·우상향)")
 
-            if len(checks) >= 2:
+            if bars_since > 10:
+                # 돌파 후 11~20봉이 지났지만 여전히 두 이평선 위를 깨지 않고 안착 유지 중!
+                tier = "hold"
+                pts = 6
+                tag = f"⚡ {label} 돌파 유지"
+                title = f"이중 이평선({label}) 돌파 후 위쪽 안착 유지"
+                detail = (
+                    f"최근 {bars_since}{unit} 전 {label}을 돌파한 뒤 지금까지 상단선({fmt_krw(hi_now)}) 위를 "
+                    f"안정적으로 지켜내고 있어요."
+                )
+                rank = (2, len(checks), -spread_pct)
+            elif len(checks) >= 2:
                 tier = "confirmed"
                 pts = 10
                 tag = f"⚡ {label} 이중돌파"
@@ -1203,7 +1219,7 @@ def analyze_bars(bars, settings=None, fx_rate=1.0, currency="KRW", timeframe="1d
         cfg.update(settings)
 
     unit = timeframe_unit(timeframe)
-    soon_window = f"1~3{unit}"
+    soon_window = "4~12시간(240분봉 1~3개)" if timeframe == "4h" else f"1~3{unit}"
 
     mult = fx_rate if currency != "KRW" else 1.0
     n = len(bars)
@@ -1327,7 +1343,7 @@ def analyze_bars(bars, settings=None, fx_rate=1.0, currency="KRW", timeframe="1d
     div_level, div_text = detect_bullish_divergence(closes, rsi)
 
     # 4) 멀티 타임프레임 데이터 준비 (일봉·주봉·월봉)
-    daily_b = (mtf_bars or {}).get("1d") or (bars if timeframe == "1d" else None)
+    daily_b = (mtf_bars or {}).get("1d") or (bars if timeframe == "1d" else (resample_bars(bars, "1d") if timeframe == "4h" else None))
     weekly_b = (mtf_bars or {}).get("1wk") or (bars if timeframe == "1wk" else (resample_bars(daily_b, "1wk") if daily_b else None))
     monthly_b = (mtf_bars or {}).get("1mo") or (bars if timeframe == "1mo" else (resample_bars(daily_b, "1mo") if daily_b else (resample_bars(weekly_b, "1mo") if weekly_b else None)))
 
@@ -1498,9 +1514,9 @@ def analyze_bars(bars, settings=None, fx_rate=1.0, currency="KRW", timeframe="1d
         })
 
     # 4) 이평선 (5·20)
-    short_ma_lbl = "5주선·20주선" if timeframe == "1wk" else ("5월선·20월선" if timeframe == "1mo" else "5일선·20일선")
-    ma5_lbl = "5주선" if timeframe == "1wk" else ("5월선" if timeframe == "1mo" else "5일선")
-    ma20_lbl = "20주선" if timeframe == "1wk" else ("20월선" if timeframe == "1mo" else "20일선")
+    short_ma_lbl = "240분 5·20선" if timeframe == "4h" else ("5주선·20주선" if timeframe == "1wk" else ("5월선·20월선" if timeframe == "1mo" else "5일선·20일선"))
+    ma5_lbl = "240분 5선" if timeframe == "4h" else ("5주선" if timeframe == "1wk" else ("5월선" if timeframe == "1mo" else "5일선"))
+    ma20_lbl = "240분 20선" if timeframe == "4h" else ("20주선" if timeframe == "1wk" else ("20월선" if timeframe == "1mo" else "20일선"))
     if ma5[i] is not None and ma20[i] is not None and ma5[i - 1] is not None and ma20[i - 1] is not None:
         ma_just_crossed = (ma5[i] > ma20[i]) and (ma5[i - 1] <= ma20[i - 1])
         ma_gap_pct = (ma20[i] - ma5[i]) / ma20[i] * 100.0
@@ -1542,10 +1558,11 @@ def analyze_bars(bars, settings=None, fx_rate=1.0, currency="KRW", timeframe="1d
             rare_bottom_reasons.append(f"[주봉] {r}")
 
     if timeframe != "1wk":
+        tf_tag_lbl = "240분봉" if timeframe == "4h" else ("월봉" if timeframe == "1mo" else "일봉")
         if cur_rsi <= 30:
-            rare_bottom_reasons.append(f"[{timeframe_unit(timeframe)} 차트] RSI가 {cur_rsi:.1f}로 단기 과매도 구간이에요.")
+            rare_bottom_reasons.append(f"[{tf_tag_lbl} 차트] RSI가 {cur_rsi:.1f}로 단기 과매도 구간이에요.")
         if div_level >= 2:
-            rare_bottom_reasons.append(f"[{timeframe_unit(timeframe)} 차트] {div_text}")
+            rare_bottom_reasons.append(f"[{tf_tag_lbl} 차트] {div_text}")
         if (cur_rsi <= 38) and obv_rising_5 and (p < closes[max(0, i - 5)]):
             rare_bottom_reasons.append("주가는 빠지는데 수급(OBV)은 몰래 올라오는 '세력 매집 괴리'가 보여요.")
 
@@ -1743,12 +1760,16 @@ def analyze_bars(bars, settings=None, fx_rate=1.0, currency="KRW", timeframe="1d
         ratio_str = f"{cur_pdi / cur_mdi:.1f}배" if buy_wins else f"{cur_mdi / cur_pdi:.1f}배"
 
     pdi_rebounding = (cur_pdi > prev_pdi) and (cur_mdi < prev_mdi)
+    dmi_contested = (0.0 < di_gap <= 3.5) and (cur_hist > 0 or above_ma20)
     if buy_wins:
         s3_dmi += 7
         b3.append({"ok": True, "label": f"사는 힘(+DI {cur_pdi:.1f}) > 파는 힘(-DI {cur_mdi:.1f})", "pts": "+7/7"})
     elif dmi_imminent:
-        s3_dmi += 4
-        b3.append({"ok": True, "label": f"사는 힘 역전 직전 (차이 {di_gap:.1f})", "pts": "+4/7"})
+        s3_dmi += 5
+        b3.append({"ok": True, "label": f"사는 힘 역전 직전 (차이 {di_gap:.1f})", "pts": "+5/7"})
+    elif dmi_contested:
+        s3_dmi += 3
+        b3.append({"ok": True, "label": f"매수·매도 박빙 (+DI {cur_pdi:.1f} vs -DI {cur_mdi:.1f})", "pts": "+3/7"})
     elif pdi_rebounding:
         s3_dmi += 2
         b3.append({"ok": True, "label": "매수세(+DI) 바닥 반등 시작", "pts": "+2/7"})
@@ -1757,7 +1778,7 @@ def analyze_bars(bars, settings=None, fx_rate=1.0, currency="KRW", timeframe="1d
 
     adx_pass = cur_adx >= adx_threshold
     adx_bottom_ignition = (cur_adx >= 12.0) and (cur_adx > prev_adx) and (prev_adx >= prev2_adx * 0.98)
-    bull_dir_ok = buy_wins or dmi_imminent or pdi_rebounding
+    bull_dir_ok = buy_wins or dmi_imminent or dmi_contested or pdi_rebounding
 
     if not bull_dir_ok:
         # 파는 힘(-DI)이 압도적일 때 높은 ADX는 '하락 추세 강화'이므로 점수 부여 금지!
@@ -2131,7 +2152,7 @@ def analyze_bars(bars, settings=None, fx_rate=1.0, currency="KRW", timeframe="1d
         atr_val=atr_series[i],
     )
 
-    view_len = min(n, 130)
+    view_len = min(n, 150)
     s_idx = n - view_len
 
     def sl(arr):

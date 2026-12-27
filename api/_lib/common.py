@@ -24,7 +24,7 @@ from indicators import DEFAULT_SETTINGS, analyze_bars
 from stock_catalog import CATALOG_BY_TICKER
 from universes import KR50_STOCKS, SP100_STOCKS, get_universe_stocks
 
-APP_VERSION = "7.1-mobile"
+APP_VERSION = "8.1-mobile"
 
 
 def merge_settings(user_cfg):
@@ -64,7 +64,7 @@ def analyze_one_item(item, timeframe, settings, fx_rate, force=False, include_ch
         fetched = fetch_yahoo_ohlcv(ticker, timeframe=timeframe, force=force)
         mtf_bars[timeframe] = fetched["bars"]
         other_tfs = [t for t in ("1d", "1wk", "1mo") if t != timeframe]
-        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(other_tfs))) as pool:
             futs = {pool.submit(_safe_secondary, fetched["ticker"], t, force): t for t in other_tfs}
             for fut in concurrent.futures.as_completed(futs):
                 t_name = futs[fut]
@@ -98,6 +98,7 @@ def analyze_one_item(item, timeframe, settings, fx_rate, force=False, include_ch
             "market": item.get("market") or ("KR" if fetched["currency"] == "KRW" else "US"),
             "universe": item.get("universe", "KR50" if fetched["currency"] == "KRW" else "SP100"),
             "source": fetched["source"],
+        "session_mode": fetched.get("session_mode", "regular"),
             "price": res["latest"]["price"],
             "change_pct": res["latest"]["change_pct"],
             "pdi": res["latest"]["pdi"],
@@ -111,7 +112,7 @@ def analyze_one_item(item, timeframe, settings, fx_rate, force=False, include_ch
             "keltner_imminent": bool(res["keltner_status"]["imminent_up"]),
             "cloud_break": res["breakout_patterns"]["cloud_tier"] in ("settled", "fresh"),
             "cloud_imminent": res["breakout_patterns"]["cloud_tier"] == "imminent",
-            "dual_ma_break": res["breakout_patterns"]["dual_ma_tier"] in ("confirmed", "fresh"),
+            "dual_ma_break": res["breakout_patterns"]["dual_ma_tier"] in ("confirmed", "fresh", "hold"),
             "dual_ma_imminent": res["breakout_patterns"]["dual_ma_tier"] == "imminent",
             "mtf_double": bool(res["mtf_confluence"]["has_double"]),
             "rare_bottom": bool(res["rare_bottom"]["active"]),
