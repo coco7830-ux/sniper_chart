@@ -50,10 +50,57 @@ def _extract_route(raw_path):
     return route, qs
 
 
+
+def _has_hangul_str(s):
+    return any((0xAC00 <= ord(c) <= 0xD7A3) or (0x3131 <= ord(c) <= 0x3163) for c in (s or ""))
+
+
+def heal_watchlist(items):
+    """
+    이전 버전에서 한글 종목명('컴캐스트', '효성중공업' 등)이나 모호한 티커('LG')가
+    그대로 저장된 경우 공식 티커로 자동 복구하고 중복을 제거합니다.
+    """
+    healed = []
+    seen = set()
+    changed = False
+    repaired_names = []
+
+    for raw in (items or []):
+        it = dict(raw)
+        tk = str(it.get("ticker") or "").strip()
+        nm = str(it.get("name") or tk).strip()
+        needs_heal = _has_hangul_str(tk) or tk.upper() == "LG" or (tk.isdigit() and len(tk) == 6)
+
+        if needs_heal and tk:
+            try:
+                fixed = resolve_user_ticker(tk, "" if _has_hangul_str(tk) else nm)
+                if fixed and fixed.get("ticker"):
+                    if fixed["ticker"].upper() != tk.upper():
+                        changed = True
+                        repaired_names.append(f"{tk}→{fixed['ticker']}")
+                    it["ticker"] = fixed["ticker"]
+                    it["name"] = fixed.get("name") or nm
+                    it["market"] = fixed.get("market") or it.get("market") or ""
+            except Exception:
+                pass
+
+        key = str(it.get("ticker") or "").upper()
+        if not key:
+            changed = True
+            continue
+        if key in seen:
+            changed = True
+            continue
+        seen.add(key)
+        healed.append(it)
+
+    return healed, changed, repaired_names
+
+
 def _handle_state(tf, force, watchlist, raw_settings):
     settings = merge_settings(raw_settings)
-    wl = watchlist if (isinstance(watchlist, list) and len(watchlist) > 0) else list(DEFAULT_WATCHLIST)
-    wl = wl[:25]
+    raw_wl = watchlist if (isinstance(watchlist, list) and len(watchlist) > 0) else list(DEFAULT_WATCHLIST)
+    wl, wl_changed, repaired_names = heal_watchlist(raw_wl[:25])
     fx_rate, fx_source = get_effective_fx(settings, force=force)
 
     ordered = [None] * len(wl)
@@ -81,6 +128,8 @@ def _handle_state(tf, force, watchlist, raw_settings):
         "timeframe": tf,
         "settings": settings,
         "counts": {"sp100": len(SP100_STOCKS), "kr50": len(KR50_STOCKS)},
+        "repaired": repaired_names,
+        "repaired_watchlist": wl if wl_changed else None,
         "items": [x for x in ordered if x is not None],
     }
 

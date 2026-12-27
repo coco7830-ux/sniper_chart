@@ -24,7 +24,7 @@ from indicators import DEFAULT_SETTINGS, analyze_bars
 from stock_catalog import CATALOG_BY_TICKER
 from universes import KR50_STOCKS, SP100_STOCKS, get_universe_stocks
 
-APP_VERSION = "7.0-mobile"
+APP_VERSION = "7.1-mobile"
 
 
 def merge_settings(user_cfg):

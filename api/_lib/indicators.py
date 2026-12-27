@@ -234,12 +234,12 @@ def calc_rsi(closes, period=14):
             losses[i] = -diff
     avg_gain = sum(gains[1:period + 1]) / period
     avg_loss = sum(losses[1:period + 1]) / period
-    rsi[period] = 100.0 if avg_loss == 0 else 100.0 - (100.0 / (1.0 + avg_gain / avg_loss))
+    rsi[period] = (50.0 if avg_gain == 0 else 100.0) if avg_loss == 0 else 100.0 - (100.0 / (1.0 + avg_gain / avg_loss))
     for i in range(period + 1, n):
         avg_gain = (avg_gain * (period - 1) + gains[i]) / period
         avg_loss = (avg_loss * (period - 1) + losses[i]) / period
         if avg_loss == 0:
-            rsi[i] = 100.0
+            rsi[i] = 50.0 if avg_gain == 0 else 100.0
         else:
             rs = avg_gain / avg_loss
             rsi[i] = 100.0 - (100.0 / (1.0 + rs))
@@ -1276,7 +1276,7 @@ def analyze_bars(bars, settings=None, fx_rate=1.0, currency="KRW", timeframe="1d
     prev2_hist = macd_hist[i - 2] if i >= 2 and macd_hist[i - 2] is not None else prev_hist
 
     cur_rsi = rsi[i] if rsi[i] is not None else 50.0
-    cur_vol_ratio = (volumes[i] / vol_ma20[i]) if (vol_ma20[i] and vol_ma20[i] > 0) else 1.0
+    cur_vol_ratio = (volumes[i] / vol_ma20[i]) if (vol_ma20[i] and vol_ma20[i] > 0) else 0.0
     obv_above_ma = (obv_ma20[i] is not None) and (obv[i] > obv_ma20[i])
     obv_rising_5 = (i >= 5) and (obv[i] > obv[i - 5])
 
@@ -1670,17 +1670,17 @@ def analyze_bars(bars, settings=None, fx_rate=1.0, currency="KRW", timeframe="1d
 
     b2 = [
         {
-            "ok": p_cloud >= 4,
+            "ok": p_cloud > 0,
             "label": (cloud_pat["tag"] if cloud_pat["tag"] else ("구름 위 기존 추세 유지" if p_cloud > 0 else "구름대 돌파 신호 없음")),
             "pts": f"+{p_cloud}/10",
         },
         {
-            "ok": p_dual >= 4,
+            "ok": p_dual > 0,
             "label": (dual_ma_pat["tag"] if dual_ma_pat["tag"] else "이중 이평선(20·60 / 60·120) 동시 돌파 없음"),
             "pts": f"+{p_dual}/10",
         },
         {
-            "ok": p_kc >= 4,
+            "ok": p_kc > 0,
             "label": kc_lbl,
             "pts": f"+{p_kc}/10",
         },
@@ -1852,6 +1852,12 @@ def analyze_bars(bars, settings=None, fx_rate=1.0, currency="KRW", timeframe="1d
         b4.append({"ok": True, "label": f"하락 막대 축소 · {soon_window} 내 골든크로스 임박", "pts": "+9/15"})
         a4m_status = "임박"
         a4m_plain = f"아직 교차 전이지만 하락 막대가 빠르게 줄어 {soon_window} 내 골든크로스 직전이에요!"
+    elif cur_macd > 0 and above_ma20:
+        s4_macd = 6 if cur_hist > prev_hist else 4
+        lbl_m = "0선 위 눌림 반등 시도" if cur_hist > prev_hist else "0선 위 단기 숨고르기"
+        b4.append({"ok": True, "label": lbl_m, "pts": f"+{s4_macd}/15"})
+        a4m_status = "보통"
+        a4m_plain = "MACD가 여전히 0선 위 강세 영역에 있으며 단기 숨고르기 중이에요."
     elif cur_hist > prev_hist:
         s4_macd = 5
         b4.append({"ok": True, "label": "하락 속도 둔화 (바닥 다지기)", "pts": "+5/15"})
@@ -2094,6 +2100,14 @@ def analyze_bars(bars, settings=None, fx_rate=1.0, currency="KRW", timeframe="1d
         action_guide = (
             f"지금 들어가면 지루하게 흔들릴 수 있어요. ADX가 고개를 들고 "
             f"{ma20_lbl}({fmt_krw(ma20[i])})·구름대 상단({fmt_krw(cloud_top)})을 돌파할 때 움직이면 승률이 확 올라갑니다."
+        )
+    elif above_ma20 and above_cloud and buy_wins and adx_pass and total_score >= 58:
+        grade_code = "coil"
+        grade_badge = "⚡ 상승 추세 (눌림목·숨고르기)"
+        grade_summary = f"구름대와 {ma20_lbl} 위 상승 추세지만 단기 과열(RSI {cur_rsi:.1f}) 또는 MACD 숨고르기 중이에요."
+        action_guide = (
+            f"추격 매수보다 {ma20_lbl}({fmt_krw(ma20[i])}) 부근 눌림목이나 MACD 재돌파를 기다려 "
+            f"분할 진입하는 편이 손익비가 훨씬 유리합니다."
         )
     else:
         grade_code = "wait"

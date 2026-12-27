@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-title" content="스나이퍼차트" />
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="theme-color" content="#ffffff" />
-<title>스나이퍼 차트 판독기 v7 (구름대 안착 · 이중이평 · 정밀 채점)</title>
+<title>스나이퍼 차트 판독기 v7.1 (구름대 안착 · 이중이평 · 정밀 채점)</title>
 <link rel="manifest" href="/manifest.json" />
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
 <link rel="icon" type="image/png" href="/static/logo.png" />
@@ -1335,6 +1335,13 @@ async function refreshAll(force = false) {
     STATE.fxRate = res.fx_rate;
     STATE.fxSource = res.fx_source;
     STATE.items = res.items;
+    if (res.repaired_watchlist && Array.isArray(res.repaired_watchlist) && res.repaired_watchlist.length) {
+      STATE.watchlist = res.repaired_watchlist;
+      saveLocalWatchlist(STATE.watchlist);
+      if (res.repaired && res.repaired.length) {
+        showToast(`이전 종목 자동 수정 완료: ${res.repaired.join(', ')}`);
+      }
+    }
 
     const fxTxt = res.fx_source === 'manual' ? '수동' : (res.fx_source === 'live' ? '실시간' : '기본');
     const fxLabel = `💱 ${fxTxt} 1$=${Math.round(res.fx_rate).toLocaleString('ko-KR')}원`;
@@ -1433,9 +1440,16 @@ async function addStock() {
 
 function removeStock(ev, ticker) {
   ev.stopPropagation();
-  STATE.watchlist = STATE.watchlist.filter(x => x.ticker.toUpperCase() !== ticker.toUpperCase());
+  const targetUp = String(ticker || '').trim().toUpperCase();
+  STATE.watchlist = STATE.watchlist.filter(x =>
+    String(x.ticker || '').trim().toUpperCase() !== targetUp &&
+    String(x.name || '').trim().toUpperCase() !== targetUp
+  );
   saveLocalWatchlist(STATE.watchlist);
-  STATE.items = STATE.items.filter(x => x.ticker.toUpperCase() !== ticker.toUpperCase());
+  STATE.items = STATE.items.filter(x =>
+    String(x.ticker || '').trim().toUpperCase() !== targetUp &&
+    String(x.name || '').trim().toUpperCase() !== targetUp
+  );
   if (STATE.activeTicker === ticker) STATE.activeTicker = STATE.items[0] ? STATE.items[0].ticker : null;
   renderSidebar();
   showToast('관심 목록에서 삭제했어요.');
@@ -1518,7 +1532,16 @@ function renderSidebar() {
 
   listEl.innerHTML = filtered.map(it => {
     if (it.error) {
-      return `<div class="stock-item"><div class="si-name">${it.name}</div><div style="font-size:11.5px;color:var(--up);">오류: ${it.error}</div></div>`;
+      const safeTk = String(it.ticker || it.name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+      return `
+        <div class="stock-item" style="border-color:var(--up-border); background:#fff8f8; cursor:default;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <div class="si-name" style="color:var(--up);">⚠️ ${escapeHtml(it.name || it.ticker)}</div>
+            <button class="btn btn-sm btn-danger" style="padding:4px 9px; font-size:11.5px;" onclick="removeStock(event, '${safeTk}')">× 삭제</button>
+          </div>
+          <div style="font-size:11.5px; color:#991b1b; margin-top:5px; line-height:1.45;">${escapeHtml(it.error)}</div>
+        </div>
+      `;
     }
     const active = it.ticker === STATE.activeTicker ? 'active' : '';
     const chgCls = it.latest.change_pct >= 0 ? 'txt-up' : 'txt-down';
