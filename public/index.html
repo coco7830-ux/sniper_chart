@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-title" content="스나이퍼차트" />
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="theme-color" content="#ffffff" />
-<title>스나이퍼 차트 판독기 v6 (실제시세 · 자동완성 · 70점+ 발굴)</title>
+<title>스나이퍼 차트 판독기 v7 (구름대 안착 · 이중이평 · 정밀 채점)</title>
 <link rel="manifest" href="/manifest.json" />
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
 <link rel="icon" type="image/png" href="/static/logo.png" />
@@ -794,6 +794,30 @@
   .ac-rm { border: none; background: transparent; color: #94a3b8; width: 22px; height: 22px; border-radius: 50%; cursor: pointer; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; }
   .ac-empty { padding: 14px 12px; text-align: center; font-size: 12.2px; color: var(--muted); }
 
+
+  /* v7 Transparent Per-Item Score Breakdown inside 6-Axis Cards */
+  .bd-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    background: #f8fafd;
+    border: 1px solid #e2e8f0;
+    border-radius: 9px;
+    padding: 7px 9px;
+    margin: 2px 0;
+  }
+  .bd-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    font-size: 11.7px;
+  }
+  .bd-lbl { color: #334155; font-weight: 700; display: flex; align-items: center; gap: 5px; }
+  .bd-lbl.miss { color: #94a3b8; font-weight: 600; }
+  .bd-pts { font-weight: 900; color: #15803d; white-space: nowrap; }
+  .bd-pts.miss { color: #94a3b8; font-weight: 700; }
+
 </style>
 </head>
 <body class="m-view-list">
@@ -804,7 +828,7 @@
     <img src="/static/logo.png" alt="스나이퍼 차트 마스코트" class="brand-logo-img" />
     <div class="brand-txt">
       <h1 id="headerTitle">스나이퍼 차트</h1>
-      <div class="brand-sub">실제 시세 전용 · 자동완성 검색 · S&amp;P 100 &amp; 국내 50</div>
+      <div class="brand-sub">구름대 안착 · 이중이평 관통 · 세부 득점 공개</div>
     </div>
   </div>
 
@@ -939,7 +963,7 @@
       <div class="scan-kpi-sub" id="kpiPassRatio">진입·돌파 후보</div>
     </div>
     <div class="scan-kpi" style="border-color:#fecdd3; background:linear-gradient(180deg,#fff1f2,#ffffff);">
-      <div class="scan-kpi-lbl" style="color:#e11d48;">🚀 켈트너/🌟 공명</div>
+      <div class="scan-kpi-lbl" style="color:#e11d48;">☁️구름·⚡이중·🚀돌파</div>
       <div class="scan-kpi-val" style="color:#e11d48;" id="kpiSpecial">0개</div>
       <div class="scan-kpi-sub">핵심 신호 동반</div>
     </div>
@@ -955,6 +979,8 @@
       <div style="display:flex; gap:5px; overflow-x:auto; max-width:100%; padding-bottom:2px;" id="scanSigFilters">
         <button class="f-pill active" data-sf="all" onclick="setScanSigFilter('all', this)">전체</button>
         <button class="f-pill" data-sf="entry" onclick="setScanSigFilter('entry', this)">🔥 진입</button>
+        <button class="f-pill" data-sf="cloud" onclick="setScanSigFilter('cloud', this)">☁️ 구름대</button>
+        <button class="f-pill" data-sf="dual_ma" onclick="setScanSigFilter('dual_ma', this)">⚡ 이중이평</button>
         <button class="f-pill" data-sf="keltner" onclick="setScanSigFilter('keltner', this)">🚀 켈트너</button>
         <button class="f-pill" data-sf="confluence" onclick="setScanSigFilter('confluence', this)">🌟 공명</button>
         <button class="f-pill" data-sf="imminent" onclick="setScanSigFilter('imminent', this)">🔮 임박</button>
@@ -1682,6 +1708,16 @@ function renderMain() {
               <div class="axis-detail" onclick="event.stopPropagation()">
                 <div class="axis-metric">${a.name} · ${a.metric}</div>
                 ${extraWidget}
+                ${(a.breakdown && a.breakdown.length) ? `
+                  <div class="bd-list">
+                    ${a.breakdown.map(b => `
+                      <div class="bd-row">
+                        <span class="bd-lbl ${b.ok ? '' : 'miss'}">${b.ok ? '✅' : '⬜'} ${b.label}</span>
+                        <span class="bd-pts ${b.ok ? '' : 'miss'}">${b.pts}</span>
+                      </div>
+                    `).join('')}
+                  </div>
+                ` : ''}
                 <div class="axis-plain">${a.plain}</div>
                 <div class="axis-tip">💡 ${a.tip}</div>
               </div>
@@ -2067,6 +2103,16 @@ function drawPriceChart(c, n, futN, padL, padR, cssH) {
         ctx.fillText('🚀돌파', x, my - 7);
       }
     }
+    if (STATE.overlays.cloud && c.cloud_break_marks && c.cloud_break_marks[i] && i >= n - 32) {
+      const cy = Math.min(h - padB - 9, yOf(c.lows[i]) + 12);
+      ctx.font = 'bold 9.5px sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#0369a1';
+      ctx.fillText('☁️구름', x, cy);
+    }
+    if (STATE.overlays.ma && c.dual_ma_break_marks && c.dual_ma_break_marks[i] && i >= n - 32) {
+      const dy = Math.max(padT + 16, yOf(c.highs[i]) - 20);
+      ctx.font = 'bold 9.5px sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#7c3aed';
+      ctx.fillText('⚡이중', x, dy);
+    }
   }
 
   const lastY = yOf(c.closes[n - 1]);
@@ -2365,7 +2411,7 @@ async function startMarketScan(force = false) {
 function updateScannerKPIs(isCached = false) {
   const all = SCAN.items;
   const pass70 = all.filter(x => x.score >= 70);
-  const special = all.filter(x => x.keltner_fired || x.mtf_double);
+  const special = all.filter(x => x.cloud_break || x.dual_ma_break || x.keltner_fired || x.mtf_double);
   const upsides = pass70.map(x => x.target1_pct).filter(v => typeof v === 'number' && !isNaN(v));
   const avgUp = upsides.length ? (upsides.reduce((a, b) => a + b, 0) / upsides.length) : null;
 
@@ -2402,6 +2448,8 @@ function renderScannerResults() {
   const filtered = SCAN.items.filter(it => {
     if (it.score < minScore) return false;
     if (SCAN.sigFilter === 'entry' && it.grade.code !== 'entry') return false;
+    if (SCAN.sigFilter === 'cloud' && !it.cloud_break && !it.cloud_imminent) return false;
+    if (SCAN.sigFilter === 'dual_ma' && !it.dual_ma_break && !it.dual_ma_imminent) return false;
     if (SCAN.sigFilter === 'keltner' && !it.keltner_fired && !it.keltner_imminent) return false;
     if (SCAN.sigFilter === 'confluence' && !it.mtf_double) return false;
     if (SCAN.sigFilter === 'imminent' && it.grade.code !== 'imminent') return false;

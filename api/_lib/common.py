@@ -24,7 +24,7 @@ from indicators import DEFAULT_SETTINGS, analyze_bars
 from stock_catalog import CATALOG_BY_TICKER
 from universes import KR50_STOCKS, SP100_STOCKS, get_universe_stocks
 
-APP_VERSION = "6.0-mobile"
+APP_VERSION = "7.0-mobile"
 
 
 def merge_settings(user_cfg):
@@ -109,6 +109,10 @@ def analyze_one_item(item, timeframe, settings, fx_rate, force=False, include_ch
             "pre_signals": res["pre_signals"][:3],
             "keltner_fired": bool(res["keltner_status"]["fired_up"]),
             "keltner_imminent": bool(res["keltner_status"]["imminent_up"]),
+            "cloud_break": res["breakout_patterns"]["cloud_tier"] in ("settled", "fresh"),
+            "cloud_imminent": res["breakout_patterns"]["cloud_tier"] == "imminent",
+            "dual_ma_break": res["breakout_patterns"]["dual_ma_tier"] in ("confirmed", "fresh"),
+            "dual_ma_imminent": res["breakout_patterns"]["dual_ma_tier"] == "imminent",
             "mtf_double": bool(res["mtf_confluence"]["has_double"]),
             "rare_bottom": bool(res["rare_bottom"]["active"]),
             "target1_price": t1.get("price"),
@@ -137,6 +141,7 @@ def analyze_one_item(item, timeframe, settings, fx_rate, force=False, include_ch
         "mtf_confluence": res["mtf_confluence"],
         "weekly_legend": res["weekly_legend"],
         "keltner_status": res["keltner_status"],
+        "breakout_patterns": res["breakout_patterns"],
         "rare_bottom": res["rare_bottom"],
         "axes": res["axes"],
         "sell_targets": res["sell_targets"],

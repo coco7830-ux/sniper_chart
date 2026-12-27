@@ -879,6 +879,322 @@ def compute_sell_targets(
     }
 
 
+
+def detect_cloud_breakout(opens, highs, lows, closes, volumes, vol_ma20, ma20, span_a, span_b, fut_a, fut_b, timeframe="1d"):
+    """
+    ☁️ 일목 구름대 돌파 & 안착 (저평가 탈출) 정밀 감지 + 휩소 필터링
+    - 캔들만 살짝 찌른 훼이크와 '이평선 동반·2~3일 안착·양운 전환·후행스팬 열림'을 구분합니다.
+    """
+    n = len(closes)
+    i = n - 1
+    unit = timeframe_unit(timeframe)
+    ma20_lbl = "20주선" if timeframe == "1wk" else ("20월선" if timeframe == "1mo" else "20일선")
+    marks = [False] * n
+
+    def ctop(k):
+        if 0 <= k < n and span_a[k] is not None and span_b[k] is not None:
+            return max(span_a[k], span_b[k])
+        return None
+
+    def cbot(k):
+        if 0 <= k < n and span_a[k] is not None and span_b[k] is not None:
+            return min(span_a[k], span_b[k])
+        return None
+
+    # 차트 마커용: 과거 구름 아래에서 상단을 뚫고 올라온 봉 표시
+    for k in range(1, n):
+        t_cur, t_prev = ctop(k), ctop(k - 1)
+        if t_cur is not None and t_prev is not None:
+            if closes[k] > t_cur and closes[k - 1] <= t_prev:
+                # 직전 12봉 중 최소 3봉 이상 구름 아래/안에 있었는지 체크 (자잘한 횡보 노이즈 제거)
+                under_cnt = sum(
+                    1 for j in range(max(0, k - 12), k)
+                    if ctop(j) is not None and closes[j] <= ctop(j)
+                )
+                if under_cnt >= 3:
+                    marks[k] = True
+
+    cur_top = ctop(i)
+    cur_bot = cbot(i)
+    p = closes[i]
+    prev_p = closes[i - 1] if i >= 1 else p
+
+    if cur_top is None:
+        return {
+            "tier": "none", "points": 0, "marks": marks, "checks": [],
+            "title": "", "tag": "", "detail": "", "chikou_open": False, "future_bullish": False,
+        }
+
+    above_cloud = p > cur_top
+    in_cloud = cur_bot <= p <= cur_top
+
+    # 최근 15봉 내 구름 상단 돌파 지점 찾기
+    cross_idx = None
+    for k in range(i, max(0, i - 16), -1):
+        if marks[k]:
+            cross_idx = k
+            break
+
+    # 최근 30봉 동안 구름 아래에 깔려있던 저평가/침체 이력 확인
+    was_deep_under = sum(
+        1 for k in range(max(0, i - 30), i)
+        if cbot(k) is not None and closes[k] < cbot(k)
+    ) >= 3
+
+    # 연속 구름대 위 안착 일수
+    hold_days = 0
+    for k in range(i, max(-1, i - 15), -1):
+        tk = ctop(k)
+        if tk is not None and closes[k] > tk:
+            hold_days += 1
+        else:
+            break
+
+    # 휩소 필터 5가지 검증
+    ma20_above_cloud = (ma20[i] is not None) and (ma20[i] >= cur_top)
+    ma20_climbing_in = (
+        ma20[i] is not None and i >= 3 and ma20[i - 3] is not None
+        and ma20[i] >= cur_bot and ma20[i] > ma20[i - 3]
+    )
+    ma20_confirm = ma20_above_cloud or ma20_climbing_in
+
+    # 미래 구름대 양운(빨강) 전환 여부
+    valid_fut = [
+        (a, b) for a, b in zip(fut_a or [], fut_b or [])
+        if a is not None and b is not None
+    ]
+    future_bullish = bool(valid_fut and valid_fut[-1][0] > valid_fut[-1][1])
+
+    # 후행스팬 상방 열림 (현재 종가 > 26봉 전 고가)
+    chikou_open = (i >= 26) and (p > highs[i - 26])
+
+    # 돌파 구간 거래량 동반 여부
+    win_start = max(0, (cross_idx - 1) if cross_idx is not None else (i - 5))
+    vol_confirm = any(
+        (vol_ma20[k] and vol_ma20[k] > 0 and volumes[k] / vol_ma20[k] >= 1.25 and closes[k] >= opens[k])
+        for k in range(win_start, i + 1)
+    )
+
+    checks = []
+    if hold_days >= 2:
+        checks.append(f"구름 위 {hold_days}{unit} 연속 안착")
+    if ma20_above_cloud:
+        checks.append(f"{ma20_lbl} 구름대 위 동반 돌파")
+    elif ma20_climbing_in:
+        checks.append(f"{ma20_lbl} 구름 상단 추격 상승")
+    if future_bullish:
+        checks.append("미래 구름 양운(빨강) 전환")
+    if chikou_open:
+        checks.append("후행스팬 상방 열림")
+    if vol_confirm:
+        checks.append("돌파 거래량 유입")
+
+    confirm_cnt = len(checks)
+
+    # Tier 판정
+    if above_cloud and (cross_idx is not None or was_deep_under) and (hold_days >= 2 or ma20_confirm) and confirm_cnt >= 2:
+        tier = "settled"
+        pts = 10
+        tag = "☁️ 구름대 완전 안착"
+        title = "구름대 돌파 & 안착 완료! (저평가 추세 전환)"
+        detail = (
+            f"구름대 천장({fmt_krw(cur_top)}) 위로 올라와 안착했어요 "
+            f"[{', '.join(checks[:3])}]. 휩소 위험이 낮아진 신뢰도 높은 상승 전환 자리입니다."
+        )
+    elif above_cloud and (cross_idx is not None or was_deep_under):
+        tier = "fresh"
+        pts = 7
+        tag = "☁️ 구름대 돌파"
+        title = "일목 구름대 상단 돌파 발생!"
+        extra_c = f" ({', '.join(checks[:2])})" if checks else ""
+        detail = (
+            f"구름대 상단({fmt_krw(cur_top)})을 위로 뚫었어요{extra_c}. "
+            f"1~2{unit} 동안 {fmt_krw(cur_top)}을 깨지 않고 버티면 완벽한 안착입니다."
+        )
+    elif (not above_cloud) and (
+        ((0 < (cur_top - p) / p * 100.0 <= 5.0) and (p > closes[max(0, i - 3)]))
+        or (in_cloud and p >= prev_p and (cur_top - p) / p * 100.0 <= 6.5)
+    ):
+        tier = "imminent"
+        pts = 4
+        gap_pct = (cur_top - p) / p * 100.0
+        tag = "☁️ 구름대 돌파 임박"
+        title = "일목 구름대(저항) 돌파 직전!"
+        detail = (
+            f"구름대 천장({fmt_krw(cur_top)})까지 불과 {gap_pct:.1f}% 남았어요"
+            + (" (미래 구름 양운 전환 중!)" if future_bullish else "")
+            + f". 여길 뚫고 안착하면 저평가 탈출 추세가 열립니다."
+        )
+    elif above_cloud and ma20_above_cloud and chikou_open:
+        tier = "trend"
+        pts = 3
+        tag = ""
+        title = ""
+        detail = ""
+    else:
+        tier = "none"
+        pts = 0
+        tag = ""
+        title = ""
+        detail = ""
+
+    return {
+        "tier": tier,
+        "points": pts,
+        "marks": marks,
+        "checks": checks,
+        "hold_days": hold_days,
+        "ma20_confirm": ma20_confirm,
+        "future_bullish": future_bullish,
+        "chikou_open": chikou_open,
+        "cloud_top": round(cur_top) if cur_top else None,
+        "tag": tag,
+        "title": title,
+        "detail": detail,
+    }
+
+
+def detect_dual_ma_breakout(opens, closes, volumes, vol_ma20, ma20, ma60, ma120, ma200, timeframe="1d"):
+    """
+    ⚡ 2개 이평선 동시 관통 돌파 (이중 이평선 돌파) 정밀 감지
+    - 중기 핵심(20·60선)과 장기 대세 전환(60·120선, 60·200선, 120·200선)을 모두 감지합니다.
+    - 두 이평선의 수렴(모임) 여부, 기울기 안정화, 거래량 동반, 안착 유지까지 검증합니다.
+    """
+    n = len(closes)
+    i = n - 1
+    unit = timeframe_unit(timeframe)
+    suf = "주선" if timeframe == "1wk" else ("월선" if timeframe == "1mo" else "일선")
+    marks = [False] * n
+
+    pairs = [
+        (ma60, ma200, f"60·200{suf}", "장기 대세"),
+        (ma60, ma120, f"60·120{suf}", "중장기"),
+        (ma120, ma200, f"120·200{suf}", "초장기"),
+        (ma20, ma60, f"20·60{suf}", "중기 수급"),
+    ]
+
+    # 차트 마커용: 최근 45봉 내에서 2개 이평선을 1~3봉 사이에 동시에 뚫고 올라온 봉 표시
+    for k in range(max(3, n - 45), n):
+        for ma_a, ma_b, _, _ in pairs:
+            if ma_a[k] is None or ma_b[k] is None:
+                continue
+            hi_ma = max(ma_a[k], ma_b[k])
+            if closes[k] > hi_ma:
+                prev_k = max(0, k - 3)
+                if ma_a[prev_k] is not None and ma_b[prev_k] is not None:
+                    lo_prev = min(ma_a[prev_k], ma_b[prev_k])
+                    hi_prev = max(ma_a[k - 1], ma_b[k - 1]) if (ma_a[k - 1] and ma_b[k - 1]) else hi_ma
+                    if closes[prev_k] < lo_prev and closes[k - 1] <= hi_prev:
+                        marks[k] = True
+                        break
+
+    p = closes[i]
+    best = None  # (rank_score, dict)
+
+    for ma_a, ma_b, label, scope_lbl in pairs:
+        if ma_a[i] is None or ma_b[i] is None:
+            continue
+        hi_now = max(ma_a[i], ma_b[i])
+        lo_now = min(ma_a[i], ma_b[i])
+        if lo_now <= 0:
+            continue
+        spread_pct = (hi_now - lo_now) / lo_now * 100.0
+
+        # 1) 최근 1~7봉 안에 두 이평선 아래 -> 두 이평선 위 동시 관통 돌파 검사
+        pierced_from = None
+        if p > hi_now:
+            for k in range(i - 1, max(-1, i - 8), -1):
+                if ma_a[k] is None or ma_b[k] is None:
+                    continue
+                if closes[k] < min(ma_a[k], ma_b[k]):
+                    pierced_from = k
+                    break
+
+        if pierced_from is not None:
+            checks = []
+            if spread_pct <= 7.0:
+                checks.append(f"두 선 {spread_pct:.1f}% 수렴 돌파")
+            vol_surge = any(
+                (vol_ma20[k] and vol_ma20[k] > 0 and volumes[k] / vol_ma20[k] >= 1.25 and closes[k] >= opens[k])
+                for k in range(pierced_from, i + 1)
+            )
+            if vol_surge:
+                checks.append("거래량 증가 동반")
+            hold_cnt = 0
+            for k in range(i, pierced_from, -1):
+                if ma_a[k] is not None and ma_b[k] is not None and closes[k] > max(ma_a[k], ma_b[k]):
+                    hold_cnt += 1
+                else:
+                    break
+            if hold_cnt >= 2:
+                checks.append(f"{hold_cnt}{unit} 연속 위 안착")
+            elif p > opens[i] and (p - hi_now) / hi_now >= 0.005:
+                checks.append("강한 양봉 종가 돌파")
+
+            prev5 = max(0, i - 5)
+            slope_ok = (ma_b[prev5] is not None) and (ma_b[i] >= ma_b[prev5] * 0.985)
+            if slope_ok:
+                checks.append("장기선 하락 진정(횡보·우상향)")
+
+            if len(checks) >= 2:
+                tier = "confirmed"
+                pts = 10
+                tag = f"⚡ {label} 이중돌파"
+                title = f"이중 이평선({label}) 동시 관통 안착! ({scope_lbl} 전환)"
+                detail = (
+                    f"두 이평선({fmt_krw(lo_now)}·{fmt_krw(hi_now)})을 한 번에 위로 뚫고 안착했어요 "
+                    f"[{', '.join(checks[:3])}]. 큰 수급이 들어온 신뢰도 높은 상승 초입입니다."
+                )
+                rank = (3, len(checks), -spread_pct)
+            else:
+                tier = "fresh"
+                pts = 7
+                tag = f"⚡ {label} 동시돌파"
+                title = f"이중 이평선({label}) 동시 돌파!"
+                detail = (
+                    f"주가가 {label}({fmt_krw(lo_now)}·{fmt_krw(hi_now)}) 위로 올라섰어요. "
+                    f"거래량이 유지되며 {fmt_krw(hi_now)} 위에서 안착하는지 확인해 보세요."
+                )
+                rank = (2, len(checks), -spread_pct)
+
+            cand = {
+                "tier": tier, "points": pts, "pair": label, "checks": checks,
+                "spread_pct": round(spread_pct, 1), "upper_ma": round(hi_now), "lower_ma": round(lo_now),
+                "tag": tag, "title": title, "detail": detail,
+            }
+            if best is None or rank > best[0]:
+                best = (rank, cand)
+            continue
+
+        # 2) 수렴 후 이중 이평선 관통 직전(임박) 검사
+        if spread_pct <= 5.5 and p <= hi_now:
+            gap_pct = (hi_now - p) / p * 100.0
+            if 0.0 < gap_pct <= 3.5 and p > closes[max(0, i - 3)]:
+                cand = {
+                    "tier": "imminent", "points": 4, "pair": label,
+                    "checks": [f"두 선 {spread_pct:.1f}% 바짝 수렴", f"상단선까지 {gap_pct:.1f}% 남음"],
+                    "spread_pct": round(spread_pct, 1), "upper_ma": round(hi_now), "lower_ma": round(lo_now),
+                    "tag": f"⚡ {label} 돌파 임박",
+                    "title": f"이중 이평선({label}) 수렴·관통 직전!",
+                    "detail": (
+                        f"{label}({fmt_krw(lo_now)}·{fmt_krw(hi_now)})이 {spread_pct:.1f}% 간격으로 바짝 모여 "
+                        f"돌파까지 {gap_pct:.1f}% 남았어요. 거래량 실린 양봉으로 뚫으면 강한 추세가 열립니다."
+                    ),
+                }
+                rank = (1, -gap_pct, -spread_pct)
+                if best is None or rank > best[0]:
+                    best = (rank, cand)
+
+    if best is None:
+        return {
+            "tier": "none", "points": 0, "pair": "", "checks": [], "marks": marks,
+            "tag": "", "title": "", "detail": "",
+        }
+    out = best[1]
+    out["marks"] = marks
+    return out
+
+
 def analyze_bars(bars, settings=None, fx_rate=1.0, currency="KRW", timeframe="1d", mtf_bars=None):
     """전체 지표 + 일·주·월봉 동시 골든크로스 + 켈트너 돌파 + 주봉 전설 바닥 + 목표 매도가격 계산"""
     t0 = time.perf_counter()
@@ -1019,10 +1335,56 @@ def analyze_bars(bars, settings=None, fx_rate=1.0, currency="KRW", timeframe="1d
     mtf_confluence = compute_mtf_confluence(daily_b, weekly_b, monthly_b, mult, cfg)
     weekly_legend = compute_weekly_legend(weekly_b, mult, cfg, p)
 
+    # 5-b) ☁️ 구름대 돌파 & 안착 / ⚡ 이중 이평선 관통 돌파 정밀 감지 (v7)
+    cloud_pat = detect_cloud_breakout(
+        opens, highs, lows, closes, volumes, vol_ma20, ma20, span_a, span_b, fut_a, fut_b, timeframe=timeframe
+    )
+    dual_ma_pat = detect_dual_ma_breakout(
+        opens, closes, volumes, vol_ma20, ma20, ma60, ma120, ma200, timeframe=timeframe
+    )
+    above_ma120 = (ma120[i] is not None) and (p >= ma120[i])
+    chikou_open = cloud_pat["chikou_open"]
+    future_bullish = cloud_pat["future_bullish"]
+
     # ---------------------------------------------------------
-    # 🔮 미래 레이더: 동시 공명 · 켈트너 돌파 · 골든크로스 직전 통합
+    # 🔮 미래 레이더: 동시 공명 · 구름대 안착 · 이중이평 관통 · 켈트너 · 골든크로스
     # ---------------------------------------------------------
     pre_signals = []
+
+    # 0-a) ☁️ 구름대 안착 돌파 & ⚡ 이중 이평선 관통 돌파 최우선 노출
+    if cloud_pat["tier"] in ("settled", "fresh"):
+        pre_signals.append({
+            "type": "fresh",
+            "source_name": "구름대 안착" if cloud_pat["tier"] == "settled" else "구름대 돌파",
+            "tag": cloud_pat["tag"],
+            "title": cloud_pat["title"],
+            "detail": cloud_pat["detail"],
+        })
+    elif cloud_pat["tier"] == "imminent":
+        pre_signals.append({
+            "type": "imminent",
+            "source_name": "구름대",
+            "tag": cloud_pat["tag"],
+            "title": cloud_pat["title"],
+            "detail": cloud_pat["detail"],
+        })
+
+    if dual_ma_pat["tier"] in ("confirmed", "fresh"):
+        pre_signals.append({
+            "type": "fresh",
+            "source_name": f"이중이평({dual_ma_pat['pair']})",
+            "tag": dual_ma_pat["tag"],
+            "title": dual_ma_pat["title"],
+            "detail": dual_ma_pat["detail"],
+        })
+    elif dual_ma_pat["tier"] == "imminent":
+        pre_signals.append({
+            "type": "imminent",
+            "source_name": f"이중이평({dual_ma_pat['pair']})",
+            "tag": dual_ma_pat["tag"],
+            "title": dual_ma_pat["title"],
+            "detail": dual_ma_pat["detail"],
+        })
 
     # 0) 일봉·주봉·월봉 동시 골든크로스 최우선 노출!
     for h in mtf_confluence["highlights"]:
@@ -1159,17 +1521,7 @@ def analyze_bars(bars, settings=None, fx_rate=1.0, currency="KRW", timeframe="1d
                 "detail": f"{ma5_lbl}({fmt_krw(ma5[i])})이 {ma20_lbl}({fmt_krw(ma20[i])}) 턱밑({ma_gap_pct:.1f}% 차이)까지 올라와 {soon_window} 내 교차가 임박했어요."
             })
 
-    # 5) 일목 구름대 돌파 직전
-    if cloud_top is not None and not above_cloud:
-        cloud_gap_pct = (cloud_top - p) / p * 100.0
-        if 0 < cloud_gap_pct <= 4.5 and p > prev_p:
-            pre_signals.append({
-                "type": "imminent",
-                "source_name": "구름대",
-                "tag": "구름대 돌파 임박",
-                "title": "일목 구름대(저항) 돌파 직전!",
-                "detail": f"구름대 천장({fmt_krw(cloud_top)})까지 불과 {cloud_gap_pct:.1f}% 남았어요. {soon_window} 안에 여길 뚫으면 매물 부담이 확 줄어듭니다."
-            })
+    # (구름대 돌파·안착·임박 신호는 상단 cloud_pat에서 통합 처리됨)
 
     # 6) ADX 시동 직전
     if 14 <= cur_adx < adx_threshold and cur_adx > prev_adx > prev2_adx:
@@ -1207,90 +1559,254 @@ def analyze_bars(bars, settings=None, fx_rate=1.0, currency="KRW", timeframe="1d
     )
 
     # ---------------------------------------------------------
-    # 🎯 6대 핵심 축 100점 만점 채점
+    # 🎯 v7 정밀 6대 핵심 축 100점 만점 채점 (세부 항목별 득점 breakdown 포함)
+    #    총합 = 20 + 20 + 15 + 15 + 15 + 15 = 정확히 100점
+    #    추세 우량주뿐 아니라 저평가 바닥 탈출(구름대 안착·이중이평 관통)도 정당하게 평가!
     # ---------------------------------------------------------
     axes = []
 
-    # 축 1: 추세 위치
+    # =========================================================
+    # 축 1: 차트 위치 (이평선 · 구름대 · 후행스팬) — 20점
+    # =========================================================
     s1 = 0
+    b1 = []
+
     if above_ma20:
-        s1 += 6
+        s1 += 4
+        b1.append({"ok": True, "label": f"{ma20_lbl} 위 안착", "pts": "+4/4"})
+    else:
+        b1.append({"ok": False, "label": f"{ma20_lbl} 아직 아래", "pts": "0/4"})
+
     if above_ma60:
         s1 += 4
-    if above_ma200:
-        s1 += 4
-    elif ma200[i] is None:
+        b1.append({"ok": True, "label": "60선(중기 수급선) 위", "pts": "+4/4"})
+    else:
+        b1.append({"ok": False, "label": "60선 아직 아래", "pts": "0/4"})
+
+    if above_ma120:
         s1 += 2
+        b1.append({"ok": True, "label": "120선 위", "pts": "+2/2"})
+    elif ma120[i] is None:
+        s1 += 1
+        b1.append({"ok": True, "label": "120선 미형성(기본)", "pts": "+1/2"})
+    else:
+        b1.append({"ok": False, "label": "120선 아직 아래", "pts": "0/2"})
+
+    if above_ma200:
+        s1 += 3
+        b1.append({"ok": True, "label": "200선(장기 추세선) 위", "pts": "+3/3"})
+    elif ma200[i] is None:
+        s1 += 1
+        b1.append({"ok": True, "label": "200선 미형성(기본)", "pts": "+1/3"})
+    else:
+        b1.append({"ok": False, "label": "200선 아직 아래", "pts": "0/3"})
+
     if above_cloud:
-        s1 += 6
+        s1 += 5
+        b1.append({"ok": True, "label": "일목 구름대 위 안착", "pts": "+5/5"})
     elif in_cloud:
         s1 += 3
+        b1.append({"ok": True, "label": "일목 구름대 내부(돌파 시도)", "pts": "+3/5"})
+    else:
+        b1.append({"ok": False, "label": "일목 구름대 아래", "pts": "0/5"})
+
+    if chikou_open:
+        s1 += 2
+        b1.append({"ok": True, "label": "후행스팬 상방 열림", "pts": "+2/2"})
+    else:
+        b1.append({"ok": False, "label": "후행스팬 저항 구간", "pts": "0/2"})
 
     if above_cloud and above_ma20:
         a1_status = "좋음"
-        a1_plain = f"주가가 {ma20_lbl}({fmt_krw(ma20[i])})과 구름대 위에 안착해 상승 길목에 있어요."
-    elif above_ma20 and not above_cloud:
+        a1_plain = f"주가가 {ma20_lbl}({fmt_krw(ma20[i])})과 구름대 위에 안착해 매물 부담이 가벼워진 자리예요."
+    elif above_ma20 and (in_cloud or above_ma60):
         a1_status = "보통"
-        a1_plain = f"단기선({ma20_lbl})은 넘었지만, 위쪽 구름대({fmt_krw(cloud_top)})가 천장 역할을 하고 있어요."
+        a1_plain = f"단기·중기선은 돌려세웠고 구름대 천장({fmt_krw(cloud_top)}) 돌파를 시험하는 전환 구간이에요."
+    elif above_ma20:
+        a1_status = "보통"
+        a1_plain = f"단기선({ma20_lbl})은 회복했지만 위쪽 구름대({fmt_krw(cloud_top)})가 아직 저항 역할을 하고 있어요."
     else:
         a1_status = "주의"
         a1_plain = f"아직 {ma20_lbl}({fmt_krw(ma20[i])}) 아래에 있어 단기 하락 압력이 남아 있어요."
 
     axes.append({
         "id": "trend",
-        "name": "차트 위치 (이평선 · 구름대)",
+        "name": "차트 위치 (이평선 · 구름대 · 후행스팬)",
         "short_name": "차트 위치",
         "score": s1,
         "max": 20,
         "status": a1_status,
         "metric": f"{ma20_lbl} {'위' if above_ma20 else '아래'} · 구름대 {'위' if above_cloud else ('안' if in_cloud else '아래')}",
         "plain": a1_plain,
-        "tip": f"주가가 {ma20_lbl}과 일목 구름대 위에 있을수록 위에 물린 매물이 적어 잘 올라가요."
+        "breakdown": b1,
+        "tip": f"주가가 {ma20_lbl}·60선과 구름대 위로 올라오고 후행스팬까지 열리면 본격 상승 구간입니다."
     })
 
-    # 축 2: 사는 힘 vs 파는 힘 & 추세 강도 (DMI + ADX)
-    s2 = 0
+    # =========================================================
+    # 축 2: 구조 돌파 패턴 (구름대 안착 · 이중 이평선 · 켈트너 스퀴즈) — 20점
+    # =========================================================
+    p_cloud = cloud_pat["points"]
+    p_dual = dual_ma_pat["points"]
+
+    if sq_kc_fired_up:
+        p_kc, kc_lbl = 10, "🚀 스퀴즈 해소 + 켈트너 상단 돌파"
+    elif kc_break_up_imminent:
+        p_kc, kc_lbl = 7, f"⚡ 켈트너 상단 돌파 직전 (-{kc_up_gap_pct:.1f}%)"
+    elif kc_just_broke_up or kc_above_up:
+        p_kc, kc_lbl = 7, "🚀 켈트너 상단 돌파 유지"
+    elif sq_now:
+        p_kc, kc_lbl = 5, "🌀 TTM 스퀴즈 에너지 압축 중"
+    elif bb_tight:
+        p_kc, kc_lbl = 4, f"볼린저 밴드폭 압축 ({cur_bb_w:.1f}%)"
+    elif bb_mid[i] is not None and p > bb_mid[i]:
+        p_kc, kc_lbl = 4, "볼린저 중심선 위 안정 흐름"
+    elif sq_kc_fired_down:
+        p_kc, kc_lbl = 0, "⚠️ 스퀴즈 후 켈트너 하단 이탈"
+    else:
+        p_kc, kc_lbl = 0, "스퀴즈·켈트너 돌파 신호 없음"
+
+    # 세 가지 핵심 돌파 패턴 중 복수 겹침 시 최대 20점 만점
+    s2_pat = min(20, p_cloud + p_dual + p_kc)
+
+    b2 = [
+        {
+            "ok": p_cloud >= 4,
+            "label": (cloud_pat["tag"] if cloud_pat["tag"] else ("구름 위 기존 추세 유지" if p_cloud > 0 else "구름대 돌파 신호 없음")),
+            "pts": f"+{p_cloud}/10",
+        },
+        {
+            "ok": p_dual >= 4,
+            "label": (dual_ma_pat["tag"] if dual_ma_pat["tag"] else "이중 이평선(20·60 / 60·120) 동시 돌파 없음"),
+            "pts": f"+{p_dual}/10",
+        },
+        {
+            "ok": p_kc >= 4,
+            "label": kc_lbl,
+            "pts": f"+{p_kc}/10",
+        },
+    ]
+
+    active_pats = []
+    if cloud_pat["tier"] in ("settled", "fresh"):
+        active_pats.append(cloud_pat["tag"])
+    if dual_ma_pat["tier"] in ("confirmed", "fresh"):
+        active_pats.append(dual_ma_pat["tag"])
+    if sq_kc_fired_up or kc_just_broke_up:
+        active_pats.append("🚀 켈트너 돌파")
+
+    if s2_pat >= 14:
+        a2p_status = "좋음"
+        a2p_metric = " + ".join(active_pats[:2]) if active_pats else "강력한 구조 돌파"
+        a2p_plain = f"핵심 돌파 패턴이 겹쳐 터졌어요! ({', '.join(active_pats) if active_pats else kc_lbl}) 저평가 탈출 또는 대세 상승 초입 확률이 매우 높습니다."
+    elif s2_pat >= 9:
+        a2p_status = "좋음" if active_pats else "임박"
+        a2p_metric = active_pats[0] if active_pats else (cloud_pat["tag"] or dual_ma_pat["tag"] or kc_lbl)
+        a2p_plain = (
+            cloud_pat["detail"] if cloud_pat["tier"] in ("settled", "fresh")
+            else (dual_ma_pat["detail"] if dual_ma_pat["tier"] in ("confirmed", "fresh")
+            else f"{kc_lbl} — 상승 에너지가 뚜렷하게 붙고 있어요.")
+        )
+    elif s2_pat >= 4:
+        a2p_status = "임박" if (cloud_pat["tier"] == "imminent" or dual_ma_pat["tier"] == "imminent" or sq_now) else "보통"
+        a2p_metric = cloud_pat["tag"] or dual_ma_pat["tag"] or kc_lbl
+        a2p_plain = (
+            cloud_pat["detail"] if cloud_pat["tier"] == "imminent"
+            else (dual_ma_pat["detail"] if dual_ma_pat["tier"] == "imminent"
+            else f"{kc_lbl} — 아직 뚜렷한 구름대/이중이평 관통 돌파를 기다리는 중이에요.")
+        )
+    else:
+        a2p_status = "주의"
+        a2p_metric = "돌파 패턴 미발생"
+        a2p_plain = "구름대 돌파, 이중 이평선 관통, 켈트너 돌파 중 아직 켜진 신호가 없어요."
+
+    axes.append({
+        "id": "breakout",
+        "name": "구조 돌파 패턴 (구름대 · 이중이평 · 스퀴즈)",
+        "short_name": "돌파 패턴",
+        "score": s2_pat,
+        "max": 20,
+        "status": a2p_status,
+        "metric": a2p_metric,
+        "plain": a2p_plain,
+        "breakdown": b2,
+        "tip": "구름대 안착 돌파 · 2개 이평선 동시 관통 · 켈트너 돌파 중 1~2개가 겹치면 신뢰도가 확 올라갑니다."
+    })
+
+    # =========================================================
+    # 축 3: 사는 힘 · 추세강도 (DMI · ADX) — 15점
+    # =========================================================
+    s3_dmi = 0
+    b3 = []
     buy_wins = cur_pdi > cur_mdi
     ratio_str = ""
     if cur_pdi > 0 and cur_mdi > 0:
         ratio_str = f"{cur_pdi / cur_mdi:.1f}배" if buy_wins else f"{cur_mdi / cur_pdi:.1f}배"
 
+    pdi_rebounding = (cur_pdi > prev_pdi) and (cur_mdi < prev_mdi)
     if buy_wins:
-        s2 += 10
+        s3_dmi += 7
+        b3.append({"ok": True, "label": f"사는 힘(+DI {cur_pdi:.1f}) > 파는 힘(-DI {cur_mdi:.1f})", "pts": "+7/7"})
     elif dmi_imminent:
-        s2 += 6
+        s3_dmi += 4
+        b3.append({"ok": True, "label": f"사는 힘 역전 직전 (차이 {di_gap:.1f})", "pts": "+4/7"})
+    elif pdi_rebounding:
+        s3_dmi += 2
+        b3.append({"ok": True, "label": "매수세(+DI) 바닥 반등 시작", "pts": "+2/7"})
+    else:
+        b3.append({"ok": False, "label": f"파는 힘(-DI {cur_mdi:.1f}) 우세", "pts": "0/7"})
 
     adx_pass = cur_adx >= adx_threshold
-    if adx_pass and adx_rising:
-        s2 += 10
+    adx_bottom_ignition = (cur_adx >= 12.0) and (cur_adx > prev_adx) and (prev_adx >= prev2_adx * 0.98)
+    bull_dir_ok = buy_wins or dmi_imminent or pdi_rebounding
+
+    if not bull_dir_ok:
+        # 파는 힘(-DI)이 압도적일 때 높은 ADX는 '하락 추세 강화'이므로 점수 부여 금지!
+        if adx_pass:
+            b3.append({"ok": False, "label": f"하락 추세 강함 주의 (ADX {cur_adx:.1f} · -DI 우세)", "pts": "0/8"})
+        else:
+            b3.append({"ok": False, "label": f"ADX {cur_adx:.1f} 횡보·약세 (매수 방향 미전환)", "pts": "0/8"})
+    elif adx_pass and adx_rising:
+        s3_dmi += 8
+        b3.append({"ok": True, "label": f"추세강도 ADX {cur_adx:.1f} (기준 {int(adx_threshold)} 돌파+상승)", "pts": "+8/8"})
     elif adx_pass:
-        s2 += 7
-    elif cur_adx >= 15 and adx_rising:
-        s2 += 4
+        s3_dmi += 6
+        b3.append({"ok": True, "label": f"추세강도 ADX {cur_adx:.1f} (기준 {int(adx_threshold)} 유지)", "pts": "+6/8"})
+    elif adx_bottom_ignition:
+        s3_dmi += 5
+        b3.append({"ok": True, "label": f"ADX {cur_adx:.1f} 바닥 탈출 시동 (연속 상승)", "pts": "+5/8"})
+    elif adx_rising:
+        s3_dmi += 3
+        b3.append({"ok": True, "label": f"ADX {cur_adx:.1f} 고개 드는 중", "pts": "+3/8"})
+    else:
+        b3.append({"ok": False, "label": f"ADX {cur_adx:.1f} 횡보·약세 (기준 {int(adx_threshold)} 미만)", "pts": "0/8"})
 
     if buy_wins and adx_pass:
-        a2_status = "좋음"
-        a2_plain = f"사는 힘({cur_pdi:.1f})이 파는 힘({cur_mdi:.1f})을 이겼고, 추세 힘(ADX {cur_adx:.1f})도 탄탄해요!"
-    elif buy_wins and not adx_pass:
-        a2_status = "보통"
-        a2_plain = f"사는 힘({cur_pdi:.1f})이 조금 앞서지만, 추세 힘(ADX {cur_adx:.1f})이 기준({int(adx_threshold)})보다 약해 아직 본격 출발 전이에요."
+        a3d_status = "좋음"
+        a3d_plain = f"사는 힘({cur_pdi:.1f})이 파는 힘({cur_mdi:.1f})을 이겼고, 추세 힘(ADX {cur_adx:.1f})도 탄탄해요!"
+    elif buy_wins and adx_bottom_ignition:
+        a3d_status = "좋음"
+        a3d_plain = f"사는 힘({cur_pdi:.1f})이 앞섰고, 바닥에 있던 추세 힘(ADX {cur_adx:.1f})도 시동이 걸리며 올라오고 있어요!"
+    elif buy_wins:
+        a3d_status = "보통"
+        a3d_plain = f"사는 힘({cur_pdi:.1f})이 조금 앞서지만, 추세 힘(ADX {cur_adx:.1f})이 아직 기준({int(adx_threshold)}) 아래예요."
     elif dmi_imminent:
-        a2_status = "임박"
-        a2_plain = f"아직 파는 힘({cur_mdi:.1f})이 살짝 세지만, 사는 힘({cur_pdi:.1f})이 바짝 따라붙어 {soon_window} 내 역전 직전이에요!"
+        a3d_status = "임박"
+        a3d_plain = f"사는 힘({cur_pdi:.1f})이 파는 힘({cur_mdi:.1f})을 바짝 추격해 {soon_window} 내 역전 직전이에요!"
     else:
-        a2_status = "주의"
-        a2_plain = f"지금은 파는 힘({cur_mdi:.1f})이 사는 힘({cur_pdi:.1f})보다 {ratio_str or '더'} 세요. 무리한 매수는 피할 구간입니다."
+        a3d_status = "주의"
+        a3d_plain = f"지금은 파는 힘({cur_mdi:.1f})이 사는 힘({cur_pdi:.1f})보다 {ratio_str or '더'} 세요."
 
     axes.append({
         "id": "dmi",
         "name": "사는 힘 · 추세강도 (DMI · ADX)",
         "short_name": "사는 힘 · ADX",
-        "score": s2,
-        "max": 20,
-        "status": a2_status,
+        "score": s3_dmi,
+        "max": 15,
+        "status": a3d_status,
         "metric": f"사는 힘 {cur_pdi:.1f} vs 파는 힘 {cur_mdi:.1f} · ADX {cur_adx:.1f}",
-        "plain": a2_plain,
-        "tip": f"사는 힘(+DI)이 파는 힘(-DI)보다 크고, 추세강도(ADX)가 {int(adx_threshold)} 이상으로 올라갈 때가 승률이 가장 높아요.",
+        "plain": a3d_plain,
+        "breakdown": b3,
+        "tip": f"사는 힘(+DI)이 파는 힘(-DI)을 이기고, ADX가 바닥에서 고개를 들거나 {int(adx_threshold)}을 넘길 때 신뢰도가 높아요.",
         "extra": {
             "pdi": round(cur_pdi, 1),
             "mdi": round(cur_mdi, 1),
@@ -1302,126 +1818,115 @@ def analyze_bars(bars, settings=None, fx_rate=1.0, currency="KRW", timeframe="1d
         }
     })
 
-    # 축 3: 상승 탄력 (MACD + 다중 타임프레임 보너스)
-    s3 = 0
+    # =========================================================
+    # 축 4: 상승 탄력 (MACD 골든크로스 · 일/주/월 동조) — 15점
+    # =========================================================
+    s4_macd = 0
+    b4 = []
     if cur_macd > cur_sig and cur_hist > 0:
-        s3 += 11
-        if cur_hist > prev_hist:
-            s3 += 4
-        elif cur_macd > 0:
-            s3 += 2
-        a3_status = "좋음"
-        a3_plain = "MACD가 골든크로스 상태예요! 상승 탄력이 살아 있습니다."
+        if (cur_macd < 0) and (not above_ma20) and (not buy_wins):
+            # 20선 아래 하락장 속 기술적 반등은 과대평가 방지 (최대 7점)
+            s4_macd = 7
+            b4.append({"ok": True, "label": "0선 아래 단기 반등(20선 회복 확인 필요)", "pts": "+7/15"})
+            a4m_status = "보통"
+            a4m_plain = "MACD가 소폭 돌아섰지만 아직 20선 아래 하락장이라 20선 돌파 확인이 필요해요."
+        else:
+            s4_macd += 9
+            b4.append({"ok": True, "label": "MACD 골든크로스 유지", "pts": "+9/9"})
+            if cur_hist > prev_hist:
+                s4_macd += 3
+                b4.append({"ok": True, "label": "상승 막대(히스토그램) 확대", "pts": "+3/3"})
+            else:
+                s4_macd += 1
+                b4.append({"ok": True, "label": "상승 막대 유지 중", "pts": "+1/3"})
+            if cur_macd > 0:
+                s4_macd += 3
+                b4.append({"ok": True, "label": "0선 위 강세 구간", "pts": "+3/3"})
+            else:
+                s4_macd += 2
+                b4.append({"ok": True, "label": "0선 아래 저점 반등 초입", "pts": "+2/3"})
+            a4m_status = "좋음"
+            a4m_plain = "MACD가 골든크로스 상태예요! 상승 탄력이 살아 있습니다."
     elif macd_imminent:
-        s3 += 8
-        a3_status = "임박"
-        a3_plain = f"아직 교차 전이지만 하락 막대가 빠르게 줄어 {soon_window} 내 골든크로스 직전이에요!"
+        s4_macd = 9
+        b4.append({"ok": True, "label": f"하락 막대 축소 · {soon_window} 내 골든크로스 임박", "pts": "+9/15"})
+        a4m_status = "임박"
+        a4m_plain = f"아직 교차 전이지만 하락 막대가 빠르게 줄어 {soon_window} 내 골든크로스 직전이에요!"
     elif cur_hist > prev_hist:
-        s3 += 4
-        a3_status = "보통"
-        a3_plain = "하락 속도가 조금씩 누그러지며 바닥을 다지는 중이에요."
+        s4_macd = 5
+        b4.append({"ok": True, "label": "하락 속도 둔화 (바닥 다지기)", "pts": "+5/15"})
+        a4m_status = "보통"
+        a4m_plain = "하락 속도가 조금씩 누그러지며 바닥을 다지는 중이에요."
     else:
-        a3_status = "주의"
-        a3_plain = "MACD가 데드크로스(하락 탄력) 구간이라 아직 반등 신호가 없어요."
+        s4_macd = 0
+        b4.append({"ok": False, "label": "MACD 데드크로스(하락 탄력)", "pts": "0/15"})
+        a4m_status = "주의"
+        a4m_plain = "MACD가 데드크로스(하락 탄력) 구간이라 아직 반등 신호가 없어요."
 
     macd_mtf_note = [h["title"] for h in mtf_confluence["highlights"] if h["indicator"] == "macd"]
     if macd_mtf_note:
-        # 점수는 스캐너·관심목록·상세화면 100% 일치를 위해 현재 타임프레임 기준으로만 고정하고, 동시 공명 설명만 덧붙입니다.
-        a3_plain += f" ({macd_mtf_note[0]})"
+        a4m_plain += f" ({macd_mtf_note[0]})"
 
     axes.append({
         "id": "macd",
         "name": "상승 탄력 (MACD · 일/주/월 동조)",
         "short_name": "MACD 탄력",
-        "score": s3,
+        "score": s4_macd,
         "max": 15,
-        "status": a3_status,
+        "status": a4m_status,
         "metric": "골든크로스 유지" if cur_hist > 0 else ("교차 임박 ⚡" if macd_imminent else "데드크로스"),
-        "plain": a3_plain,
-        "tip": "일봉 MACD 골든크로스가 주봉·월봉과 동시에 겹치면 추세 신뢰도가 훨씬 올라가요."
+        "plain": a4m_plain,
+        "breakdown": b4,
+        "tip": "0선 아래에서 저점 골든크로스가 뜬 뒤 0선을 돌파하면 대세 상승이 길어집니다."
     })
 
-    # 축 4: TTM 스퀴즈 & 켈트너 채널 돌파
-    s4 = 0
-    if sq_kc_fired_up:
-        s4 = 15
-        a4_status = "좋음"
-        a4_metric = "🚀 스퀴즈+켈트너 상단 돌파!"
-        a4_plain = f"스퀴즈 압축 이후 주가가 켈트너 채널 상단({fmt_krw(cur_kc_up)})을 위로 뚫었어요! 스나이퍼 최상급 돌파 자리입니다."
-    elif kc_break_up_imminent:
-        s4 = 12
-        a4_status = "임박"
-        a4_metric = f"⚡ 켈트너 상단 돌파 직전 (-{kc_up_gap_pct:.1f}%)"
-        a4_plain = f"스퀴즈 압축 상태에서 켈트너 상단({fmt_krw(cur_kc_up)}) 턱밑까지 올라왔어요. 돌파 마감 시 강한 추세가 열립니다."
-    elif kc_just_broke_up or kc_above_up:
-        s4 = 13
-        a4_status = "좋음"
-        a4_metric = "🚀 켈트너 상단 돌파 유지"
-        a4_plain = f"주가가 켈트너 채널 상단({fmt_krw(cur_kc_up)}) 위에서 강한 상승 추세를 타고 있어요."
-    elif sq_kc_fired_down:
-        s4 = 1
-        a4_status = "주의"
-        a4_metric = "⚠️ 켈트너 하단 이탈"
-        a4_plain = f"스퀴즈 압축 후 켈트너 하단({fmt_krw(cur_kc_lo)}) 아래로 무너져 하방 압력이 강해요."
-    elif sq_now:
-        s4 = 10
-        a4_status = "임박"
-        a4_metric = f"스퀴즈 압축 중 (상단 {fmt_krw(cur_kc_up)})"
-        a4_plain = f"볼린저밴드가 켈트너 채널 안으로 쏙 들어간 스퀴즈 압축 상태예요. {fmt_krw(cur_kc_up)} 상향 돌파를 지켜보세요."
-    elif bb_tight:
-        s4 = 8
-        a4_status = "보통"
-        a4_metric = f"밴드폭 압축 ({cur_bb_w:.1f}%)"
-        a4_plain = f"볼린저밴드 폭({cur_bb_w:.1f}%)이 평소보다 좁아져 에너지를 모으는 중이에요."
-    elif bb_mid[i] is not None and p > bb_mid[i]:
-        s4 = 9
-        a4_status = "좋음"
-        a4_metric = f"볼린저 중심선 위 (상단 {fmt_krw(cur_kc_up)})"
-        a4_plain = "볼린저 중심선 위에서 안정적으로 우상향하고 있어요."
-    else:
-        s4 = 3
-        a4_status = "주의"
-        a4_metric = f"밴드 중심선 아래 (폭 {cur_bb_w:.1f}%)"
-        a4_plain = "볼린저 중심선 아래에 머물러 있어 아직 상방 돌파 탄력이 부족해요."
+    # =========================================================
+    # 축 5: 과열 · 공포 온도계 (RSI · 다이버전스) — 15점
+    # =========================================================
+    prev_rsi = rsi[i - 1] if (i >= 1 and rsi[i - 1] is not None) else cur_rsi
+    rsi_turning_up = cur_rsi > prev_rsi
+    b5 = []
 
-    axes.append({
-        "id": "squeeze",
-        "name": "스퀴즈 · 켈트너 돌파",
-        "short_name": "스퀴즈·켈트너",
-        "score": s4,
-        "max": 15,
-        "status": a4_status,
-        "metric": a4_metric,
-        "plain": a4_plain,
-        "tip": "스퀴즈(압축) 뒤 캔들이 켈트너 채널 상단을 위로 뚫고 마감할 때 진짜 추세가 시작돼요."
-    })
-
-    # 축 5: RSI & 다이버전스 (점수는 현재 타임프레임 기준으로 100% 일관성 유지; 주봉 200주선 대바닥은 상단 전용 경보로 별도 표시)
-    s5 = 0
     if div_level >= 3:
         s5 = 15
         a5_status = "좋음"
         a5_plain = f"RSI {cur_rsi:.1f} + 3중 상승 다이버전스! 추세 반전 확률이 아주 높은 희귀 자리예요."
+        b5.append({"ok": True, "label": "3중 상승 다이버전스 감지", "pts": "+15/15"})
     elif div_level == 2:
         s5 = 13
         a5_status = "좋음"
         a5_plain = f"RSI {cur_rsi:.1f} · 가격은 눌렸는데 매도 힘은 줄어드는 상승 다이버전스가 떴어요."
+        b5.append({"ok": True, "label": "상승 다이버전스 감지", "pts": "+13/15"})
     elif 45 <= cur_rsi <= 65:
         s5 = 12
         a5_status = "좋음"
-        a5_plain = f"RSI {cur_rsi:.1f} — 너무 비싸지도, 너무 죽지도 않은 딱 좋은 상승 구간이에요."
-    elif cur_rsi <= 32:
+        a5_plain = f"RSI {cur_rsi:.1f} — 과열 없이 힘 있게 오르기 가장 좋은 건강한 상승 구간이에요."
+        b5.append({"ok": True, "label": f"건강한 상승 구간 (RSI {cur_rsi:.1f})", "pts": "+12/15"})
+    elif 35 <= cur_rsi < 45 and rsi_turning_up:
+        s5 = 11
+        a5_status = "임박"
+        a5_plain = f"RSI {cur_rsi:.1f} — 저평가 침체 구간에서 고개를 들며 반등이 시작되는 초입이에요."
+        b5.append({"ok": True, "label": f"저평가 회복 반등 초입 (RSI {cur_rsi:.1f} ↑)", "pts": "+11/15"})
+    elif cur_rsi <= 35:
         s5 = 11
         a5_status = "임박"
         a5_plain = f"RSI {cur_rsi:.1f} — 공포에 과하게 던져진 과매도 구간이라 반등이 나올 만한 자리예요."
-    elif 32 < cur_rsi < 45:
+        b5.append({"ok": True, "label": f"과매도 저평가 구간 (RSI {cur_rsi:.1f})", "pts": "+11/15"})
+    elif 35 < cur_rsi < 45:
         s5 = 8
         a5_status = "보통"
-        a5_plain = f"RSI {cur_rsi:.1f} — 침체에서 조금씩 고개를 드는 회복 초입 구간이에요."
+        a5_plain = f"RSI {cur_rsi:.1f} — 침체에서 바닥을 다지는 구간이에요."
+        b5.append({"ok": True, "label": f"침체 바닥권 (RSI {cur_rsi:.1f})", "pts": "+8/15"})
+    elif 65 < cur_rsi <= 74:
+        s5 = 8
+        a5_status = "보통"
+        a5_plain = f"RSI {cur_rsi:.1f} — 강한 상승세지만 살짝 비싸져 눌림 분할 접근이 좋아요."
+        b5.append({"ok": True, "label": f"강세·약과열 구간 (RSI {cur_rsi:.1f})", "pts": "+8/15"})
     else:
-        s5 = 5
+        s5 = 4
         a5_status = "주의"
-        a5_plain = f"RSI {cur_rsi:.1f} — 단기 과열(비싼 구간)이라 추격 매수보다 눌림목이 안전해요."
+        a5_plain = f"RSI {cur_rsi:.1f} — 단기 극과열 구간이라 추격 매수는 위험해요."
+        b5.append({"ok": False, "label": f"단기 과열 주의 (RSI {cur_rsi:.1f})", "pts": "+4/15"})
 
     w_rsi_lbl = f" · 주봉RSI {weekly_legend['weekly_rsi']}" if weekly_legend["weekly_rsi"] is not None else ""
     axes.append({
@@ -1433,28 +1938,53 @@ def analyze_bars(bars, settings=None, fx_rate=1.0, currency="KRW", timeframe="1d
         "status": a5_status,
         "metric": f"RSI {cur_rsi:.1f}{w_rsi_lbl}",
         "plain": a5_plain,
-        "tip": "주봉 RSI 30 이하와 200주선 터치가 겹치면 일봉 화면에서도 자동으로 전설급 대바닥 경보가 뜹니다."
+        "breakdown": b5,
+        "tip": "RSI 35~65 구간에서 고개를 들며 오를 때 저평가 탈출·건강한 상승 승률이 가장 높아요."
     })
 
-    # 축 6: 진짜 수급 검증
+    # =========================================================
+    # 축 6: 진짜 수급 검증 (거래량 · OBV · 매물벽) — 15점
+    # =========================================================
     s6 = 0
+    b6 = []
     if obv_above_ma:
         s6 += 6
+        b6.append({"ok": True, "label": "OBV 20선 위 (매집 자금 유입)", "pts": "+6/6"})
     elif obv_rising_5:
         s6 += 4
-    if cur_vol_ratio >= 1.3 and p >= opens[i]:
+        b6.append({"ok": True, "label": "최근 5봉 OBV 상승 전환", "pts": "+4/6"})
+    else:
+        b6.append({"ok": False, "label": "OBV 수급 약세", "pts": "0/6"})
+
+    recent3_vol_surge = any(
+        (vol_ma20[k] and vol_ma20[k] > 0 and volumes[k] / vol_ma20[k] >= 1.3 and closes[k] >= opens[k])
+        for k in range(max(0, i - 2), i + 1)
+    )
+    if cur_vol_ratio >= 1.4 and p >= opens[i]:
         s6 += 5
+        b6.append({"ok": True, "label": f"양봉 거래량 폭발 ({cur_vol_ratio:.1f}배)", "pts": "+5/5"})
+    elif recent3_vol_surge:
+        s6 += 4
+        b6.append({"ok": True, "label": f"최근 3{unit} 내 양봉 거래량 유입", "pts": "+4/5"})
     elif cur_vol_ratio >= 0.9:
-        s6 += 3
+        s6 += 2
+        b6.append({"ok": True, "label": f"평균 수준 거래량 ({cur_vol_ratio:.1f}배)", "pts": "+2/5"})
+    else:
+        b6.append({"ok": False, "label": f"거래량 한산 ({cur_vol_ratio:.1f}배)", "pts": "0/5"})
+
     if overhead_wall < 0.65:
         s6 += 4
+        b6.append({"ok": True, "label": "위쪽 매물벽 얇음 (상승 가벼움)", "pts": "+4/4"})
     elif overhead_wall < 0.85:
         s6 += 2
+        b6.append({"ok": True, "label": "위쪽 매물벽 보통", "pts": "+2/4"})
+    else:
+        b6.append({"ok": False, "label": "바로 위 두꺼운 매물벽 주의", "pts": "0/4"})
 
     wall_txt = "위쪽 매물벽이 얇아 가벼워요." if overhead_wall < 0.65 else "바로 위에 두꺼운 매물벽(저항)이 있어요."
-    if obv_above_ma and cur_vol_ratio >= 1.2:
+    if obv_above_ma and (cur_vol_ratio >= 1.2 or recent3_vol_surge):
         a6_status = "좋음"
-        a6_plain = f"거래량이 평소 대비 {cur_vol_ratio:.1f}배 늘고 수급(OBV)도 유입 중! {wall_txt}"
+        a6_plain = f"수급(OBV)이 살아 있고 거래량도 붙어 있어요(현재 {cur_vol_ratio:.1f}배)! {wall_txt}"
     elif obv_above_ma or obv_rising_5:
         a6_status = "보통"
         a6_plain = f"수급(OBV)이 조금씩 들어오는 중(거래량 {cur_vol_ratio:.1f}배). {wall_txt}"
@@ -1471,16 +2001,23 @@ def analyze_bars(bars, settings=None, fx_rate=1.0, currency="KRW", timeframe="1d
         "status": a6_status,
         "metric": f"거래량 {cur_vol_ratio:.1f}배 · OBV {'유입' if (obv_above_ma or obv_rising_5) else '약세'}",
         "plain": a6_plain,
-        "tip": "거래량과 OBV가 같이 올라야 속임수(가짜 반등)가 아닌 진짜 매수세입니다."
+        "breakdown": b6,
+        "tip": "거래량과 OBV가 같이 올라야 휩소(가짜 돌파)가 아닌 진짜 매수세입니다."
     })
 
     total_score = sum(a["score"] for a in axes)
 
     # ---------------------------------------------------------
-    # 🏆 최종 판정 등급 & 쉬운 행동 가이드
+    # 🏆 최종 판정 등급 & 쉬운 행동 가이드 (v7 전환 돌파 반영)
     # ---------------------------------------------------------
     has_imminent = any(ps["type"] == "imminent" for ps in pre_signals)
     has_fresh = any(ps["type"] == "fresh" for ps in pre_signals)
+    has_strong_structural = (
+        cloud_pat["tier"] == "settled"
+        or dual_ma_pat["tier"] == "confirmed"
+        or sq_kc_fired_up
+    )
+    adx_ok_for_entry = adx_pass or (adx_bottom_ignition and has_strong_structural)
 
     if is_legend_bottom:
         grade_code = "rare_bottom"
@@ -1490,11 +2027,20 @@ def analyze_bars(bars, settings=None, fx_rate=1.0, currency="KRW", timeframe="1d
             "3~4년에 한 번 나오는 아주 희귀한 구간이에요. 한 번에 몰빵하지 말고, "
             "거래량 실린 양봉이나 일봉 MACD·DMI 반등을 확인하며 천천히 나눠 담기 좋은 자리입니다."
         )
-    elif total_score >= 72 and buy_wins and adx_pass:
+    elif total_score >= 70 and buy_wins and adx_ok_for_entry:
         grade_code = "entry"
-        if sq_kc_fired_up:
+        if cloud_pat["tier"] == "settled" and dual_ma_pat["tier"] in ("confirmed", "fresh"):
+            grade_badge = "🔥 구름대·이중이평 대세 전환!"
+            grade_summary = f"구름대 안착과 {dual_ma_pat['pair']} 이중 돌파가 동시에 터진 교과서적인 저평가 대세 전환 자리입니다!"
+        elif sq_kc_fired_up:
             grade_badge = "🔥 스퀴즈·켈트너 돌파 진입"
             grade_summary = f"스퀴즈 압축 후 켈트너 상단({fmt_krw(cur_kc_up)})을 강하게 뚫고 사는 힘·추세까지 완벽히 맞물렸어요!"
+        elif cloud_pat["tier"] == "settled":
+            grade_badge = "🔥 구름대 안착·저평가 탈출!"
+            grade_summary = f"구름대({fmt_krw(cloud_top)})를 뚫고 안착하며 하락 매물을 소화한 신뢰도 높은 상승 전환 자리예요!"
+        elif dual_ma_pat["tier"] == "confirmed":
+            grade_badge = f"🔥 {dual_ma_pat['pair']} 이중 관통 진입!"
+            grade_summary = f"두 이평선({dual_ma_pat['pair']})을 수급과 함께 한 번에 관통 안착한 강력한 진입 후보입니다!"
         elif mtf_confluence["has_double"]:
             grade_badge = "🔥 동시 골든크로스 진입 후보"
             grade_summary = "일봉·주봉 등 여러 기간에서 상승 신호가 동시에 겹친 고승률 자리입니다!"
@@ -1502,8 +2048,8 @@ def analyze_bars(bars, settings=None, fx_rate=1.0, currency="KRW", timeframe="1d
             grade_badge = "🔥 강력한 진입 후보"
             grade_summary = "사는 힘이 우세하고 추세 강도·탄력·수급까지 겹친 확률 높은 상승 자리입니다."
         action_guide = (
-            f"분할 매수를 검토할 만한 자리예요. 단, {ma20_lbl}({fmt_krw(ma20[i])})을 종가로 깨거나 "
-            f"직전 저점 이탈 시 짧게 손절 기준을 꼭 잡아두세요."
+            f"분할 매수를 검토할 만한 자리예요. 단, {ma20_lbl}({fmt_krw(ma20[i])})이나 방금 돌파한 구름대 상단"
+            f"({fmt_krw(cloud_top)})을 종가로 깨면 짧게 손절 기준을 꼭 지켜주세요."
         )
     elif is_rare_bottom:
         grade_code = "rare_bottom"
@@ -1521,9 +2067,13 @@ def analyze_bars(bars, settings=None, fx_rate=1.0, currency="KRW", timeframe="1d
             top_h = next(h for h in mtf_confluence["highlights"] if h["level"] in ("double", "triple"))
             grade_badge = top_h["tag"]
             grade_summary = top_h["detail"]
+        elif fresh_list and total_score >= 56:
+            joined = "·".join(fresh_list[:2])
+            grade_badge = f"🔮 {joined} 전환 확인 중"
+            grade_summary = f"{joined} 돌파가 방금 나왔어요! 1~2{unit} 안착과 거래량·ADX 상승이 이어지면 진입 자리입니다."
         elif imm_list:
             joined = "·".join(imm_list[:3])
-            if all(x in ("구름대", "켈트너 상단") for x in imm_list):
+            if all(x in ("구름대", "켈트너 상단") or x.startswith("이중이평") for x in imm_list):
                 grade_badge = f"🔮 {joined} 돌파 임박"
             else:
                 grade_badge = f"🔮 {joined} 골든크로스 임박"
@@ -1542,8 +2092,8 @@ def analyze_bars(bars, settings=None, fx_rate=1.0, currency="KRW", timeframe="1d
         grade_badge = "⚡ 에너지 모으는 중 (출발 대기)"
         grade_summary = f"반등 조짐은 보이지만 추세 힘(ADX {cur_adx:.1f})이 아직 기준({int(adx_threshold)}) 아래라 횡보 중이에요."
         action_guide = (
-            f"지금 들어가면 지루하게 흔들릴 수 있어요. ADX가 {int(adx_threshold)} 위로 고개를 들고 "
-            f"{ma20_lbl}({fmt_krw(ma20[i])}) 또는 켈트너 상단({fmt_krw(cur_kc_up)})을 돌파할 때 움직이면 승률이 확 올라갑니다."
+            f"지금 들어가면 지루하게 흔들릴 수 있어요. ADX가 고개를 들고 "
+            f"{ma20_lbl}({fmt_krw(ma20[i])})·구름대 상단({fmt_krw(cloud_top)})을 돌파할 때 움직이면 승률이 확 올라갑니다."
         )
     else:
         grade_code = "wait"
@@ -1629,6 +2179,18 @@ def analyze_bars(bars, settings=None, fx_rate=1.0, currency="KRW", timeframe="1d
             "kc_up": round(cur_kc_up) if cur_kc_up else None,
             "kc_lo": round(cur_kc_lo) if cur_kc_lo else None,
         },
+        "breakout_patterns": {
+            "cloud_tier": cloud_pat["tier"],
+            "cloud_tag": cloud_pat["tag"],
+            "cloud_checks": cloud_pat["checks"],
+            "cloud_hold_days": cloud_pat.get("hold_days", 0),
+            "future_bullish": future_bullish,
+            "chikou_open": chikou_open,
+            "dual_ma_tier": dual_ma_pat["tier"],
+            "dual_ma_pair": dual_ma_pat["pair"],
+            "dual_ma_tag": dual_ma_pat["tag"],
+            "dual_ma_checks": dual_ma_pat["checks"],
+        },
         "rare_bottom": {
             "active": is_rare_bottom,
             "legend": is_legend_bottom,
@@ -1655,6 +2217,8 @@ def analyze_bars(bars, settings=None, fx_rate=1.0, currency="KRW", timeframe="1d
             "kc_lo": sl(kc_lo),
             "squeeze_on": squeeze_on[s_idx:],
             "kc_break_up_marks": kc_break_up_marks[s_idx:],
+            "cloud_break_marks": cloud_pat["marks"][s_idx:],
+            "dual_ma_break_marks": dual_ma_pat["marks"][s_idx:],
             "span_a": sl(span_a),
             "span_b": sl(span_b),
             "future_span_a": [round(x, 2) if x is not None else None for x in fut_a],
