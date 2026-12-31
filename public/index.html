@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-title" content="스나이퍼차트" />
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="theme-color" content="#ffffff" />
-<title>스나이퍼 차트 판독기 v8.1 (프리·애프터 240분봉 · 차트 확대 · 정밀 채점)</title>
+<title>스나이퍼 차트 판독기 v9 (컵앤핸들 · VCP · 쌍바닥 · 주봉 롱스퀴즈)</title>
 <link rel="manifest" href="/manifest.json" />
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
 <link rel="icon" type="image/png" href="/static/logo.png" />
@@ -828,7 +828,7 @@
     <img src="/static/logo.png" alt="스나이퍼 차트 마스코트" class="brand-logo-img" />
     <div class="brand-txt">
       <h1 id="headerTitle">스나이퍼 차트</h1>
-      <div class="brand-sub">240분봉·일·주·월봉 · 구름대 안착 · 이중이평 관통</div>
+      <div class="brand-sub">컵앤핸들 · VCP · 쌍바닥 · 주봉 롱스퀴즈 · 240분~월봉</div>
     </div>
   </div>
 
@@ -982,6 +982,10 @@
       <div style="display:flex; gap:5px; overflow-x:auto; max-width:100%; padding-bottom:2px;" id="scanSigFilters">
         <button class="f-pill active" data-sf="all" onclick="setScanSigFilter('all', this)">전체</button>
         <button class="f-pill" data-sf="entry" onclick="setScanSigFilter('entry', this)">🔥 진입</button>
+        <button class="f-pill" data-sf="cup" onclick="setScanSigFilter('cup', this)">☕ 컵앤핸들</button>
+        <button class="f-pill" data-sf="vcp" onclick="setScanSigFilter('vcp', this)">📐 VCP</button>
+        <button class="f-pill" data-sf="double_b" onclick="setScanSigFilter('double_b', this)">🇼 쌍바닥</button>
+        <button class="f-pill" data-sf="w_sq" onclick="setScanSigFilter('w_sq', this)">🔥 주봉스퀴즈</button>
         <button class="f-pill" data-sf="cloud" onclick="setScanSigFilter('cloud', this)">☁️ 구름대</button>
         <button class="f-pill" data-sf="dual_ma" onclick="setScanSigFilter('dual_ma', this)">⚡ 이중이평</button>
         <button class="f-pill" data-sf="keltner" onclick="setScanSigFilter('keltner', this)">🚀 켈트너</button>
@@ -1897,7 +1901,7 @@ function getZoomedChart(full) {
     dates: sl(full.dates), opens: sl(full.opens), highs: sl(full.highs), lows: sl(full.lows), closes: sl(full.closes),
     volumes: sl(full.volumes), ma5: sl(full.ma5), ma20: sl(full.ma20), ma60: sl(full.ma60), ma120: sl(full.ma120), ma200: sl(full.ma200),
     bb_up: sl(full.bb_up), bb_mid: sl(full.bb_mid), bb_lo: sl(full.bb_lo), kc_up: sl(full.kc_up), kc_lo: sl(full.kc_lo),
-    squeeze_on: sl(full.squeeze_on), kc_break_up_marks: sl(full.kc_break_up_marks),
+    squeeze_on: sl(full.squeeze_on), squeeze_levels: sl(full.squeeze_levels), kc_break_up_marks: sl(full.kc_break_up_marks),
     cloud_break_marks: sl(full.cloud_break_marks), dual_ma_break_marks: sl(full.dual_ma_break_marks),
     span_a: sl(full.span_a), span_b: sl(full.span_b), macd: sl(full.macd), macd_sig: sl(full.macd_sig), macd_hist: sl(full.macd_hist),
     pdi: sl(full.pdi), mdi: sl(full.mdi), adx: sl(full.adx), rsi: sl(full.rsi), obv: sl(full.obv), obv_ma20: sl(full.obv_ma20)
@@ -1913,11 +1917,13 @@ function updateHoverReadout(idx) {
   const h = c.highs[idx], l = c.lows[idx], cl = c.closes[idx];
   const pdi = c.pdi[idx], mdi = c.mdi[idx], adx = c.adx[idx], rsi = c.rsi[idx];
   const kcu = c.kc_up[idx];
-  const isSq = c.squeeze_on[idx];
+  const sqLvl = (c.squeeze_levels && c.squeeze_levels[idx]) || (c.squeeze_on[idx] ? 2 : 0);
   const brokeKc = c.kc_break_up_marks && c.kc_break_up_marks[idx];
   const statusTag = brokeKc
     ? '<span class="sq-pill-on" style="background:#fff1f2;color:#e11d48;border-color:#fecdd3;">🚀 켈트너 돌파!</span>'
-    : (isSq ? '<span class="sq-pill-on">⚡ 스퀴즈 압축</span>' : '');
+    : (sqLvl >= 3 ? '<span class="sq-pill-on" style="background:#ffedd5;color:#c2410c;border-color:#fb923c;">🔥 초압축!</span>'
+    : (sqLvl === 2 ? '<span class="sq-pill-on">⚡ 스퀴즈</span>'
+    : (sqLvl === 1 ? '<span class="sq-pill-on" style="background:#fefce8;color:#a16207;border-color:#fde047;">🌀 저압축</span>' : '')));
   el.innerHTML = `
     <span>📅 <b>${c.dates[idx]}</b></span>
     <span>종 <b>${fmtKRW(cl)}</b></span>
@@ -2056,28 +2062,34 @@ function drawPriceChart(c, n, futN, padL, padR, cssH) {
   minP -= margin; maxP += margin;
   const yOf = (v) => padT + ((maxP - v) / (maxP - minP)) * plotH;
 
-  if (STATE.overlays.squeeze && c.squeeze_on) {
-    let runs = [], s = -1;
+  if (STATE.overlays.squeeze && (c.squeeze_levels || c.squeeze_on)) {
+    const lvls = c.squeeze_levels || c.squeeze_on.map(v => v ? 2 : 0);
+    let runs = [], s = -1, maxL = 0;
     for (let i = 0; i < n; i++) {
-      if (c.squeeze_on[i]) { if (s === -1) s = i; }
-      else if (s !== -1) { runs.push([s, i - 1]); s = -1; }
+      const lv = lvls[i] || 0;
+      const showBar = c.squeeze_on[i] || lv >= 2;
+      if (showBar) { if (s === -1) { s = i; maxL = lv; } else if (lv > maxL) maxL = lv; }
+      else if (s !== -1) { runs.push([s, i - 1, maxL]); s = -1; maxL = 0; }
     }
-    if (s !== -1) runs.push([s, n - 1]);
+    if (s !== -1) runs.push([s, n - 1, maxL]);
 
-    runs.forEach(([startI, endI]) => {
+    runs.forEach(([startI, endI, peakLv]) => {
       const x1 = xOf(startI) - step * 0.5, x2 = xOf(endI) + step * 0.5;
       const rw = Math.max(3, x2 - x1);
-      ctx.fillStyle = 'rgba(251, 191, 36, 0.14)'; ctx.fillRect(x1, padT, rw, plotH);
-      ctx.fillStyle = '#f59e0b'; ctx.fillRect(x1, padT, rw, 3);
-      if (rw >= 40 || endI === n - 1) {
-        const label = '⚡스퀴즈';
+      ctx.fillStyle = peakLv >= 3 ? 'rgba(249, 115, 22, 0.14)' : (peakLv === 2 ? 'rgba(251, 191, 36, 0.14)' : 'rgba(253, 224, 71, 0.09)');
+      ctx.fillRect(x1, padT, rw, plotH);
+      ctx.fillStyle = peakLv >= 3 ? '#ea580c' : (peakLv === 2 ? '#f59e0b' : '#eab308');
+      ctx.fillRect(x1, padT, rw, 3);
+      if (rw >= 38 || endI === n - 1) {
+        const label = peakLv >= 3 ? '🔥초압축' : (peakLv === 2 ? '⚡스퀴즈' : '🌀저압축');
         ctx.font = 'bold 10px sans-serif';
         const tw = ctx.measureText(label).width + 8;
         let bx = Math.max(padL + 2, Math.min(w - padR - tw - 2, x1 + (rw - tw) / 2));
         const by = padT + 6;
-        ctx.fillStyle = '#fef3c7'; ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 1;
+        ctx.fillStyle = peakLv >= 3 ? '#ffedd5' : '#fef3c7';
+        ctx.strokeStyle = peakLv >= 3 ? '#ea580c' : '#f59e0b'; ctx.lineWidth = 1;
         drawRoundedRect(ctx, bx, by, tw, 16, 4); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = '#92400e'; ctx.textAlign = 'left'; ctx.fillText(label, bx + 4, by + 11.5);
+        ctx.fillStyle = peakLv >= 3 ? '#9a3412' : '#92400e'; ctx.textAlign = 'left'; ctx.fillText(label, bx + 4, by + 11.5);
       }
     });
   }
@@ -2100,6 +2112,7 @@ function drawPriceChart(c, n, futN, padL, padR, cssH) {
     });
   }
 
+  ctx.save(); ctx.beginPath(); ctx.rect(padL, padT, plotW, plotH); ctx.clip();
   if (STATE.overlays.cloud) {
     const allA = [...c.span_a, ...(c.future_span_a || []).slice(0, futN)];
     const allB = [...c.span_b, ...(c.future_span_b || []).slice(0, futN)];
@@ -2175,6 +2188,22 @@ function drawPriceChart(c, n, futN, padL, padR, cssH) {
       ctx.fillText('⚡이중', x, dy);
     }
   }
+
+  const bpDraw = STATE.detail.breakout_patterns || {};
+  const drawPivot = (pv, lbl, col, bg) => {
+    if (!pv || pv < minP || pv > maxP) return;
+    const py = yOf(pv);
+    ctx.save(); ctx.strokeStyle = col; ctx.lineWidth = 1.4; ctx.setLineDash([5, 3]);
+    ctx.beginPath(); ctx.moveTo(padL, py); ctx.lineTo(w - padR, py); ctx.stroke(); ctx.restore();
+    ctx.font = 'bold 9.8px sans-serif';
+    const tw = ctx.measureText(lbl).width + 8, bx = Math.max(padL + 3, w - padR - tw - 6), by = Math.max(padT + 2, py - 17);
+    ctx.fillStyle = bg; ctx.strokeStyle = col; ctx.lineWidth = 1;
+    drawRoundedRect(ctx, bx, by, tw, 15, 4); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = col; ctx.textAlign = 'left'; ctx.fillText(lbl, bx + 4, by + 11);
+  };
+  if (bpDraw.cup_rim && bpDraw.cup_tier && bpDraw.cup_tier !== 'none') drawPivot(bpDraw.cup_rim, `☕컵돌파 ${fmtCompactKRW(bpDraw.cup_rim)}`, '#7c3aed', '#f5f3ff');
+  if (bpDraw.w_neckline && bpDraw.w_tier && bpDraw.w_tier !== 'none') drawPivot(bpDraw.w_neckline, `🇼넥라인 ${fmtCompactKRW(bpDraw.w_neckline)}`, '#0e7490', '#ecfeff');
+  ctx.restore();
 
   const lastY = yOf(c.closes[n - 1]);
   ctx.fillStyle = '#e11d48';
@@ -2473,7 +2502,7 @@ async function startMarketScan(force = false) {
 function updateScannerKPIs(isCached = false) {
   const all = SCAN.items;
   const pass70 = all.filter(x => x.score >= 70);
-  const special = all.filter(x => x.cloud_break || x.dual_ma_break || x.keltner_fired || x.mtf_double);
+  const special = all.filter(x => x.cup_pattern || x.vcp_pattern || x.w_pattern || x.weekly_long_squeeze || x.cloud_break || x.dual_ma_break || x.keltner_fired || x.mtf_double);
   const upsides = pass70.map(x => x.target1_pct).filter(v => typeof v === 'number' && !isNaN(v));
   const avgUp = upsides.length ? (upsides.reduce((a, b) => a + b, 0) / upsides.length) : null;
 
@@ -2510,6 +2539,10 @@ function renderScannerResults() {
   const filtered = SCAN.items.filter(it => {
     if (it.score < minScore) return false;
     if (SCAN.sigFilter === 'entry' && it.grade.code !== 'entry') return false;
+    if (SCAN.sigFilter === 'cup' && !it.cup_pattern) return false;
+    if (SCAN.sigFilter === 'vcp' && !it.vcp_pattern) return false;
+    if (SCAN.sigFilter === 'double_b' && !it.w_pattern) return false;
+    if (SCAN.sigFilter === 'w_sq' && !it.weekly_long_squeeze) return false;
     if (SCAN.sigFilter === 'cloud' && !it.cloud_break && !it.cloud_imminent) return false;
     if (SCAN.sigFilter === 'dual_ma' && !it.dual_ma_break && !it.dual_ma_imminent) return false;
     if (SCAN.sigFilter === 'keltner' && !it.keltner_fired && !it.keltner_imminent) return false;

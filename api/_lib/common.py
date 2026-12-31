@@ -24,7 +24,7 @@ from indicators import DEFAULT_SETTINGS, analyze_bars
 from stock_catalog import CATALOG_BY_TICKER
 from universes import KR50_STOCKS, SP100_STOCKS, get_universe_stocks
 
-APP_VERSION = "8.1-mobile"
+APP_VERSION = "9.0-mobile"
 
 
 def merge_settings(user_cfg):
@@ -114,6 +114,10 @@ def analyze_one_item(item, timeframe, settings, fx_rate, force=False, include_ch
             "cloud_imminent": res["breakout_patterns"]["cloud_tier"] == "imminent",
             "dual_ma_break": res["breakout_patterns"]["dual_ma_tier"] in ("confirmed", "fresh", "hold"),
             "dual_ma_imminent": res["breakout_patterns"]["dual_ma_tier"] == "imminent",
+            "cup_pattern": res["breakout_patterns"]["cup_tier"] in ("breakout", "imminent", "forming"),
+            "vcp_pattern": res["breakout_patterns"]["vcp_tier"] in ("breakout", "tight"),
+            "w_pattern": res["breakout_patterns"]["w_tier"] in ("breakout", "imminent"),
+            "weekly_long_squeeze": bool(res["breakout_patterns"]["htf_long_squeeze"]["active"]),
             "mtf_double": bool(res["mtf_confluence"]["has_double"]),
             "rare_bottom": bool(res["rare_bottom"]["active"]),
             "target1_price": t1.get("price"),
